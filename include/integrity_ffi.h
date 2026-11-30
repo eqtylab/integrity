@@ -192,7 +192,7 @@ IgStatus ig_vc_verify(
  * NULL) is a reason code to free with ig_string_free: "expired",
  * "not_yet_valid", "invalid_claims", "invalid_signature", "missing_proof",
  * "invalid_proof", "malformed", "unsupported_suite", "unresolved_context",
- * "unresolved_key", "unverifiable" or "legacy_rejected"; NULL when the failure
+ * "unresolved_key" or "unverifiable"; NULL when the failure
  * is not about the credential (a bad `at_rfc3339`, for example). On success it
  * is NULL. Every reason but "malformed" (IG_STATUS_JSON_ERROR) is
  * IG_STATUS_VERIFICATION_FAILED. Every reason, "malformed" included, is a

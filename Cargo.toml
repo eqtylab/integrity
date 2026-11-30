@@ -12,19 +12,6 @@ members = [
   "integrity-signer",
   "integrity-vc",
 ]
-exclude = [
-  "vendor/cacaos-0.5.1",
-  "vendor/cid-0.8.6",
-  "vendor/libipld-0.14.0",
-  "vendor/libipld-cbor-0.14.0",
-  "vendor/libipld-core-0.14.0",
-  "vendor/libipld-json-0.14.0",
-  "vendor/libipld-macro-0.14.0",
-  "vendor/multihash-0.16.3",
-  "vendor/ssi-0.7.0",
-  "vendor/ssi-ucan-0.1.1",
-  "vendor/ssi-vc-0.2.1",
-]
 resolver = "2"
 
 [workspace.package]
