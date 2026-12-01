@@ -53,6 +53,7 @@ not always match the Git tags; section versions follow the tags.
 ### Added
 
 - `integrity-vc`: `VcVerificationError::IssuerKeyMismatch`, code `issuer_key_mismatch`.
+  ([#71](https://github.com/eqtylab/integrity/pull/71))
 - `integrity-jsonld`: `loader_with_overrides` and `jsonld_to_nquads_with_overrides`, taking
   contexts that win over every other source, ssi's built-in W3C contexts included.
   ([#70](https://github.com/eqtylab/integrity/pull/70))
@@ -101,8 +102,10 @@ not always match the Git tags; section versions follow the tags.
   reject the credential with `IssuerKeyMismatch` otherwise. Before, a credential naming any
   issuer verified when signed by any key. Legacy credentials get the same check, and give
   `IssuerKeyMismatch` where they gave `invalid_proof`.
+  ([#71](https://github.com/eqtylab/integrity/pull/71))
 - **Breaking:** `integrity-vc`: `sign_vc` (and the FFI's `ig_vc_sign`) refuses a credential
   whose `issuer` is not the signer's DID, since it would not verify.
+  ([#71](https://github.com/eqtylab/integrity/pull/71))
 
 ## [0.0.21] - 2026-11-18
 
