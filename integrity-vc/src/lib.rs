@@ -1041,8 +1041,8 @@ async fn verify_legacy_vc(vc_json: &str, at: Option<DateTime<Utc>>) -> Result<St
     Ok("VC verification result: ok (legacy path)".to_string())
 }
 
-/// What the pre-ssi-0.16 verifier required of a legacy credential's proof
-/// besides its signature: its `proofPurpose` is `assertionMethod`, its
+/// What a legacy credential's proof must satisfy besides its signature, which
+/// ssi 0.16 doesn't check for it: its `proofPurpose` is `assertionMethod`, its
 /// `verificationMethod` is a key of the credential's issuer, and its `created`
 /// is no later than `at`. A proof failing any of these is
 /// [`VcVerificationError::InvalidProof`].
@@ -1627,8 +1627,8 @@ mod tests {
     }
 
     /// Captured from running `test_issue_and_verify_vc` on commit 82f0f2e
-    /// (last pre-ssi-0.16 commit). The OLD code's verify_vc successfully
-    /// verified this exact JSON with ssi 0.7, so the legacy path must too.
+    /// (last pre-ssi-0.16 commit), whose verify_vc accepted this exact JSON,
+    /// so the legacy path must too.
     #[tokio::test]
     async fn test_verify_captured_old_vc() {
         let _ = env_logger::builder().is_test(true).try_init();
@@ -1709,8 +1709,8 @@ mod tests {
         }
     }
 
-    /// The proof requirements the pre-ssi-0.16 verifier applied besides the
-    /// signature. Each is checked before the signature, so the variant names it.
+    /// The proof requirements of [`check_legacy_proof_binding`]. Each is
+    /// checked before the signature, so the variant names it.
     #[tokio::test]
     async fn test_legacy_vc_proof_binding() {
         let vc: Value = serde_json::from_str(CAPTURED_LEGACY_ED25519_VC).unwrap();
@@ -1840,7 +1840,7 @@ mod tests {
     /// aren't defined in any context the VC explicitly references — they
     /// rely on ssi-contexts 0.1.5's `@vocab` fallback in `credentials/v2`
     /// (`https://www.w3.org/ns/credentials/issuer-dependent#`) to expand
-    /// to predictable IRIs during canonicalization. The legacy verifier
+    /// to predictable IRIs during canonicalization. The legacy path
     /// feeds the 0.1.5 `credentials/v2` content to its loader directly via
     /// [`legacy::legacy_context_overrides`], so the canonical bytes match what the
     /// original signer hashed.
