@@ -500,8 +500,9 @@ mod tests {
 
 #[cfg(test)]
 mod connection_tests {
-    use super::*;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    use super::*;
 
     fn headers() -> Vec<(String, String)> {
         vec![("x-padding".to_string(), "x".repeat(1500))]
