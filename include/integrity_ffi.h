@@ -169,7 +169,9 @@ IgStatus ig_vc_issue_revocable(
 );
 /* `contexts_json` is a JSON object mapping a context URL to the JSON-LD context
  * document served there, for any @context entry the library does not bundle.
- * Pass NULL for none; an unresolvable context is an error, never a silent skip. */
+ * Pass NULL for none; an unresolvable context is an error, never a silent skip.
+ * Returns IG_STATUS_INVALID_INPUT if the credential's `issuer` is not the
+ * signer's DID, since ig_vc_verify would reject the result. */
 IgStatus ig_vc_sign(
     const IgRuntimeHandle *runtime,
     const IgSignerHandle *signer,
