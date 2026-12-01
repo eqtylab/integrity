@@ -1,23 +1,15 @@
-#[cfg(not(target_arch = "wasm32"))]
 mod signer_adapter;
 
-#[cfg(not(target_arch = "wasm32"))]
 use std::collections::HashMap;
 
-use anyhow::Result;
-#[cfg(not(target_arch = "wasm32"))]
-use anyhow::{anyhow, bail};
-#[cfg(not(target_arch = "wasm32"))]
+use anyhow::{anyhow, bail, Result};
 use chrono::{DateTime, Utc};
-#[cfg(not(target_arch = "wasm32"))]
+use integrity_jsonld::legacy;
 use integrity_signer::SignerType;
-#[cfg(not(target_arch = "wasm32"))]
 use serde_json::Value;
 /// Re-export so callers (FFI, lineage-models, examples) don't depend on ssi
 /// crate paths directly.
-#[cfg(not(target_arch = "wasm32"))]
 pub use ssi::claims::vc::v2::syntax::JsonCredential as Credential;
-#[cfg(not(target_arch = "wasm32"))]
 use ssi::{
     claims::{
         data_integrity::{AnySuite, CryptographicSuite, DataIntegrity, ProofOptions},
@@ -29,12 +21,10 @@ use ssi::{
     verification_methods::{AnyMethod, ProofPurpose},
 };
 
-#[cfg(not(target_arch = "wasm32"))]
 use crate::signer_adapter::IntegritySigner;
 
 /// A signed VC: a `JsonCredential` (W3C VC 2.0 syntax) bundled with one or
 /// more Data-Integrity proofs from any supported cryptosuite.
-#[cfg(not(target_arch = "wasm32"))]
 pub type SignedVc = DataIntegrity<JsonCredential, AnySuite>;
 
 /// Build an unsigned `JsonCredential` with the EQTY-flavored `@context`
@@ -64,7 +54,6 @@ pub type SignedVc = DataIntegrity<JsonCredential, AnySuite>;
 /// `MaybeIdentifiedTypedObject` evidence type, which keeps `type` typed
 /// and routes any extra keys (`report`, `certificateChain`, …) into
 /// `extra_properties`.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn build_unsigned_with_eqty_contexts(
     id: &str,
     issuer_did: &str,
@@ -155,7 +144,6 @@ pub fn build_unsigned_with_eqty_contexts(
 ///   directly; otherwise wrapped as `{"id": subject}`.
 /// * `signer` - Signer for the credential. The issuer DID is derived from
 ///   `signer.get_did_doc().id`.
-#[cfg(not(target_arch = "wasm32"))]
 pub async fn issue_vc(subject: &str, signer: SignerType) -> Result<SignedVc> {
     log::debug!("Issuing VC for '{subject}'");
     let adapter = IntegritySigner::new(signer);
@@ -179,7 +167,6 @@ pub async fn issue_vc(subject: &str, signer: SignerType) -> Result<SignedVc> {
 /// This is a thin wrapper over [`allocate_credential_status`] (the
 /// allocate-and-augment step) followed by signing; callers holding a
 /// pre-built unsigned credential should reach for that helper directly.
-#[cfg(not(target_arch = "wasm32"))]
 pub async fn issue_revocable_vc(
     subject: &str,
     signer: SignerType,
@@ -221,7 +208,6 @@ pub async fn issue_revocable_vc(
 /// request fails, the server responds non-2xx (its response body is
 /// surfaced verbatim), or the response body doesn't parse back as a
 /// `JsonCredential`.
-#[cfg(not(target_arch = "wasm32"))]
 pub async fn allocate_credential_status(
     unsigned: JsonCredential,
     status_server_url: &str,
@@ -261,7 +247,6 @@ pub async fn allocate_credential_status(
 /// Signing canonicalizes the credential, so every context it references
 /// has to resolve — an unknown one is a hard error, never a silent skip.
 /// A credential using only the W3C base contexts can pass `None`.
-#[cfg(not(target_arch = "wasm32"))]
 pub async fn sign_vc(
     unsigned: JsonCredential,
     signer: SignerType,
@@ -297,7 +282,6 @@ pub async fn sign_vc(
 /// accepted, the error carries a [`VcVerificationError`] saying why; recover it
 /// with `err.downcast_ref::<VcVerificationError>()` rather than matching on the
 /// message.
-#[cfg(not(target_arch = "wasm32"))]
 pub async fn verify_vc(vc_json: &str, contexts: Option<HashMap<String, String>>) -> Result<String> {
     verify_vc_with_date_time(vc_json, contexts, None).await
 }
@@ -307,8 +291,7 @@ pub async fn verify_vc(vc_json: &str, contexts: Option<HashMap<String, String>>)
 /// It travels inside the returned `anyhow::Error`, so the functions' signatures
 /// are unchanged; `err.downcast_ref::<VcVerificationError>()` recovers it, and
 /// [`code`](Self::code) gives a stable reason code. The messages keep their
-/// prefixes (`invalid VC proof:`, `verification error:`, `legacy VC verification
-/// failed:`), but what follows a claim or proof failure's prefix is new text,
+/// prefixes (`invalid VC proof:`, `verification error:`), but what follows a claim or proof failure's prefix is new text,
 /// no longer ssi's Debug output: `Claims(Expired { .. })` now reads `expired:
 /// valid until …, judged at …`. Match on the variant, not the message. ssi
 /// reports an unsupported suite, a context that did not load and a key that did
@@ -324,7 +307,6 @@ pub async fn verify_vc(vc_json: &str, contexts: Option<HashMap<String, String>>)
 /// `proof.verificationMethod`) is part of the credential, so a credential that
 /// was altered there reads the same way. Treat them as a rejection, never as
 /// "not checked".
-#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum VcVerificationError {
@@ -373,16 +355,13 @@ pub enum VcVerificationError {
     /// The proof could not be completed, for a reason the other variants do not
     /// name. A rejection: see the type's docs.
     Unverifiable(String),
-    /// The pre-ssi-0.16 verifier rejected the credential, with its errors.
-    Legacy(Vec<String>),
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl VcVerificationError {
     /// A stable reason code: `expired`, `not_yet_valid`, `invalid_claims`,
     /// `invalid_signature`, `missing_proof`, `invalid_proof`, `malformed`,
     /// `unsupported_suite`, `unresolved_context`, `unresolved_key`,
-    /// `unverifiable` or `legacy_rejected`.
+    /// or `unverifiable`.
     pub fn code(&self) -> &'static str {
         match self {
             Self::Expired { .. } => "expired",
@@ -396,12 +375,10 @@ impl VcVerificationError {
             Self::UnresolvedContext(_) => "unresolved_context",
             Self::UnresolvedKey(_) => "unresolved_key",
             Self::Unverifiable(_) => "unverifiable",
-            Self::Legacy(_) => "legacy_rejected",
         }
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl std::fmt::Display for VcVerificationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -426,15 +403,12 @@ impl std::fmt::Display for VcVerificationError {
             | Self::UnresolvedContext(e)
             | Self::UnresolvedKey(e)
             | Self::Unverifiable(e) => write!(f, "verification error: {e}"),
-            Self::Legacy(errors) => write!(f, "legacy VC verification failed: {errors:?}"),
         }
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl std::error::Error for VcVerificationError {}
 
-#[cfg(not(target_arch = "wasm32"))]
 impl From<Invalid> for VcVerificationError {
     fn from(e: Invalid) -> Self {
         match e {
@@ -460,7 +434,6 @@ impl From<Invalid> for VcVerificationError {
 /// (`UnsupportedSuite`, `UnresolvedContext`, `UnresolvedKey`), or
 /// `Unverifiable` when ssi's message is not recognised; each is still a
 /// rejection.
-#[cfg(not(target_arch = "wasm32"))]
 impl From<ProofValidationError> for VcVerificationError {
     fn from(e: ProofValidationError) -> Self {
         use ProofValidationError as P;
@@ -487,7 +460,6 @@ impl From<ProofValidationError> for VcVerificationError {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl VcVerificationError {
     /// Names why ssi stopped the check before a verdict, from its message.
     fn from_unchecked_reason(message: String) -> Self {
@@ -518,8 +490,8 @@ impl VcVerificationError {
 /// instead of the current time.
 ///
 /// Behaves like [`verify_vc`], except that the credential's `validFrom` /
-/// `validUntil` are checked against `at` rather than now. Legacy credentials
-/// are the exception: see below.
+/// `validUntil` are checked against `at` rather than now. For legacy
+/// credentials, see below.
 ///
 /// # Why use this
 ///
@@ -541,13 +513,11 @@ impl VcVerificationError {
 ///
 /// # Legacy credentials
 ///
-/// Credentials created before ssi 0.16 are verified by a separate legacy
-/// verifier, which judges dates only at the current time, so `at` is not
-/// applied to them. [`is_legacy_vc`] says beforehand whether a credential is
-/// one; the result says so too: on success it reads
-/// ``VC verification result: ok (legacy path; `at` was not applied: …)``, and a
-/// [`VcVerificationError::Legacy`] rejection's last error is the same note.
-#[cfg(not(target_arch = "wasm32"))]
+/// Credentials created before ssi 0.16 ([`is_legacy_vc`]) have their dates
+/// judged at `at` too: `validFrom`, and `validUntil` or `expirationDate`, give
+/// [`VcVerificationError::Expired`] and [`VcVerificationError::NotYetValid`] as
+/// on the current path. Their proof's `created` must also be no later than
+/// `at`.
 pub async fn verify_vc_at(
     vc_json: &str,
     contexts: Option<HashMap<String, String>>,
@@ -556,37 +526,27 @@ pub async fn verify_vc_at(
     verify_vc_with_date_time(vc_json, contexts, Some(at)).await
 }
 
-/// Added to a legacy result, success or rejection, when the caller asked for a
-/// check time.
-#[cfg(not(target_arch = "wasm32"))]
-const LEGACY_AT_NOT_APPLIED: &str =
-    "`at` was not applied: the legacy verifier judges dates at the current time";
-
 /// Whether the credential's dates were judged at `at` (or now, when `at` is
 /// `None`), given `outcome`, the result of [`verify_vc_with_date_time`] for the
 /// same `vc_json` and `at`.
 ///
 /// It is `false` when the credential was never checked: the call failed before
 /// a verdict, or with [`VcVerificationError::Malformed`] (input that is not a
-/// well-formed credential, including JSON-LD that does not expand). It is also
-/// `false` when `at` was given but the credential is a legacy one
-/// ([`is_legacy_vc`]), which is judged at the current time. Otherwise it is
-/// `true`, whether the credential was accepted or rejected.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn at_applied(vc_json: &str, at: Option<DateTime<Utc>>, outcome: &Result<String>) -> bool {
-    let checked = match outcome {
+/// well-formed credential, including JSON-LD that does not expand). Otherwise
+/// it is `true`, whether the credential was accepted or rejected. Legacy
+/// credentials ([`is_legacy_vc`]) are judged at `at` like any other.
+pub fn at_applied(_vc_json: &str, _at: Option<DateTime<Utc>>, outcome: &Result<String>) -> bool {
+    match outcome {
         Ok(_) => true,
         Err(e) => matches!(
             e.downcast_ref::<VcVerificationError>(),
             Some(reason) if !matches!(reason, VcVerificationError::Malformed(_))
         ),
-    };
-    checked && !(at.is_some() && is_legacy_vc(vc_json))
+    }
 }
 
 /// [`verify_vc`] when `at` is `None`, [`verify_vc_at`] otherwise, for callers
 /// whose check time is optional.
-#[cfg(not(target_arch = "wasm32"))]
 pub async fn verify_vc_with_date_time(
     vc_json: &str,
     contexts: Option<HashMap<String, String>>,
@@ -594,22 +554,9 @@ pub async fn verify_vc_with_date_time(
 ) -> Result<String> {
     if is_legacy_vc(vc_json) {
         // `contexts` deliberately does not reach the legacy path; see
-        // `verify_legacy_vc`. Nor does `at`: the legacy verifier judges dates
-        // now, and the result, accepted or not, says so.
-        return match (verify_legacy_vc(vc_json).await, at) {
-            (Ok(_), Some(_)) => Ok(format!(
-                "VC verification result: ok (legacy path; {LEGACY_AT_NOT_APPLIED})"
-            )),
-            (Err(e), Some(_)) => match e.downcast::<VcVerificationError>() {
-                Ok(VcVerificationError::Legacy(mut errors)) => {
-                    errors.push(LEGACY_AT_NOT_APPLIED.to_string());
-                    Err(VcVerificationError::Legacy(errors).into())
-                }
-                Ok(other) => Err(other.into()),
-                Err(e) => Err(e),
-            },
-            (result, _) => result,
-        };
+        // `verify_legacy_vc`. Boxed so this future's type does not nest a
+        // second verification future, which overflows callers' recursion limit.
+        return Box::pin(verify_legacy_vc(vc_json, at)).await;
     }
 
     let vc: SignedVc = serde_json::from_str(vc_json).map_err(|e| {
@@ -633,7 +580,6 @@ pub async fn verify_vc_with_date_time(
 /// `Some(true)` when set. If a credential has multiple entries for the
 /// same purpose (uncommon but spec-legal), their bits are OR'd — any one
 /// set marks the credential as revoked/suspended.
-#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CredentialStatus {
     pub revoked: Option<bool>,
@@ -680,7 +626,6 @@ pub struct CredentialStatus {
 ///   a post-VC-2.0 feature and legacy VCs by construction don't carry
 ///   `credentialStatus`.
 /// - `"message"`-purpose entries are skipped (out of scope here).
-#[cfg(not(target_arch = "wasm32"))]
 pub async fn check_credential_status(
     vc_json: &str,
     status_list_signer: &str,
@@ -695,14 +640,12 @@ pub async fn check_credential_status(
 /// `Message` variant that has no meaning for a revoke/suspend write), so
 /// the crate's public surface stays free of `ssi` crate paths — matching
 /// the policy behind the local [`CredentialStatus`].
-#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusPurpose {
     Revocation,
     Suspension,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl StatusPurpose {
     /// The wire string the vc-status-server expects in `statusPurpose`,
     /// and the value `credentialStatus` entries are matched against.
@@ -755,7 +698,6 @@ impl StatusPurpose {
 /// `id`, is a legacy VC, has zero or multiple matching entries, the HTTP
 /// request fails, or the server responds non-2xx (its response body is
 /// surfaced verbatim, including the `{"error","message"}` payload).
-#[cfg(not(target_arch = "wasm32"))]
 pub async fn update_credential_status(
     vc_json: &str,
     purpose: StatusPurpose,
@@ -836,7 +778,6 @@ pub async fn update_credential_status(
 ///
 /// Convenience wrapper over [`update_credential_status`]. See it for
 /// entry-selection rules and errors.
-#[cfg(not(target_arch = "wasm32"))]
 pub async fn revoke_vc(
     vc_json: &str,
     status_server_url: &str,
@@ -857,7 +798,6 @@ pub async fn revoke_vc(
 ///
 /// Convenience wrapper over [`update_credential_status`]. See it for
 /// entry-selection rules and errors.
-#[cfg(not(target_arch = "wasm32"))]
 pub async fn suspend_vc(
     vc_json: &str,
     status_server_url: &str,
@@ -878,7 +818,6 @@ pub async fn suspend_vc(
 ///
 /// Convenience wrapper over [`update_credential_status`]. See it for
 /// entry-selection rules and errors.
-#[cfg(not(target_arch = "wasm32"))]
 pub async fn unsuspend_vc(
     vc_json: &str,
     status_server_url: &str,
@@ -906,7 +845,6 @@ pub async fn unsuspend_vc(
 ///   carry no proof at all (used so wiremock tests don't have to sign
 ///   their fixtures). Implies trusting the transport; do not set in
 ///   production.
-#[cfg(not(target_arch = "wasm32"))]
 async fn check_credential_status_inner(
     vc_json: &str,
     status_list_signer: Option<&str>,
@@ -1052,102 +990,137 @@ async fn check_credential_status_inner(
 /// the W3C VC 2.0 base context AND whose top-level fields include
 /// `issuanceDate` (a v1-only field that v2 doesn't define). Together these
 /// uniquely identify pre-ssi-0.16 output from this repo, which used a
-/// hybrid v1/v2 shape that ssi 0.16's strict JSON-LD pipeline can't
-/// reproduce the canonical bytes for.
+/// hybrid v1/v2 shape that only expands under the W3C contexts it was signed
+/// against ([`integrity_jsonld::legacy::legacy_context_overrides`]).
 ///
-/// Such a credential is verified by the legacy verifier, which judges dates
-/// only at the current time: [`verify_vc_at`] does not apply its `at` to it.
-#[cfg(not(target_arch = "wasm32"))]
+/// Such a credential is verified against those contexts; see
+/// [`verify_vc_at`]. [`integrity_jsonld::legacy::is_legacy_vc`] is the same check
+/// on a parsed value.
 pub fn is_legacy_vc(vc_json: &str) -> bool {
-    let v: Value = match serde_json::from_str(vc_json) {
-        Ok(v) => v,
-        Err(_) => return false,
-    };
-    let has_issuance_date = v.get("issuanceDate").is_some();
-    let v2_context = v
-        .get("@context")
-        .and_then(|c| c.as_array())
-        .map(|arr| {
-            arr.iter()
-                .any(|e| e.as_str() == Some("https://www.w3.org/ns/credentials/v2"))
-        })
-        .unwrap_or(false);
-    has_issuance_date && v2_context
+    serde_json::from_str(vc_json).is_ok_and(|v| legacy::is_legacy_vc(&v))
 }
 
-/// Verifies a legacy (pre-ssi-0.16) VC by dispatching to ssi 0.7, which is
-/// kept around as an aliased `ssi-legacy` dep specifically for this case.
+/// Verifies a legacy (pre-ssi-0.16) VC.
 ///
-/// Uses a custom JSON-LD context loader (`LegacyV2Loader`) that overrides
-/// `credentials/v2` with the ssi-contexts 0.1.5 content (the version ssi
-/// 0.7 originally depended on) and delegates everything else to the
-/// standard ssi-json-ld static loader. 0.1.5's `credentials/v2` includes a
-/// top-level `@vocab: "https://www.w3.org/ns/credentials/issuer-dependent#"`
-/// fallback that ssi-contexts 0.1.10 dropped — that fallback is what made
-/// `issuanceDate` and undefined evidence types expand to fallback IRIs
-/// (instead of erroring) during the original signing canonicalization.
-/// Cargo unifies ssi-contexts to 0.1.10 in our build because ssi 0.16's
-/// chain requires `>=0.1.10`, so we can't pin downward — but we CAN feed
-/// 0.1.5's content directly to the loader for the legacy path only.
+/// Those credentials were signed under ssi-contexts 0.1.5's `credentials/v2`,
+/// whose top-level `@vocab: "https://www.w3.org/ns/credentials/issuer-dependent#"`
+/// gave `issuanceDate` and undefined evidence terms fallback IRIs. The published
+/// context has no `@vocab`, so they fail to expand under it. The proof is
+/// checked with the same suites as the current path, but with
+/// [`legacy::legacy_context_overrides`] as the only contexts.
 ///
 /// Takes no caller-supplied contexts. This path exists only to verify
-/// credentials issued before the switch to ssi 0.16, and its loader starts
-/// empty and is filled solely from [`legacy_context_overrides`] — pinned to the
-/// exact bytes those credentials were signed against. Admitting anything else
+/// credentials issued before the switch to ssi 0.16, and its loader holds only
+/// the documents those credentials were signed against. Admitting anything else
 /// could change the canonicalized output and break a credential already in the
 /// wild, and no legacy credential references a vocabulary a caller would need
-/// to supply.
-#[cfg(not(target_arch = "wasm32"))]
-async fn verify_legacy_vc(vc_json: &str) -> Result<String> {
-    use did_method_key_legacy::DIDKey;
-    use ssi_legacy::vc::Credential;
-
+/// to supply. Keys resolve through `did:key` alone, the only method these
+/// credentials were issued with.
+///
+/// The credential's dates are checked first, as on the current path, then
+/// [`check_legacy_proof_binding`].
+async fn verify_legacy_vc(vc_json: &str, at: Option<DateTime<Utc>>) -> Result<String> {
     // A credential that does not parse is malformed, as on the current path; a
     // loader built from the bundled contexts failing is ours, and stays untyped.
-    let vc = Credential::from_json_unsigned(vc_json).map_err(|e| {
+    let vc: SignedVc = serde_json::from_str(vc_json).map_err(|e| {
         VcVerificationError::Malformed(format!("not a well-formed legacy credential: {e}"))
     })?;
+    let at = at.unwrap_or_else(Utc::now);
+    check_legacy_validity(vc_json, at)?;
+    check_legacy_proof_binding(vc_json, at)?;
 
-    let mut loader = ssi_legacy::jsonld::ContextLoader::empty()
-        .with_context_map_from(legacy_context_overrides())
+    let resolver = VerificationMethodDIDResolver::<_, AnyMethod>::new(ssi::dids::DIDKey);
+    let loader = ssi::json_ld::ContextLoader::empty()
+        .with_context_map_from(legacy::legacy_context_overrides())
         .map_err(|e| anyhow!("failed to build legacy context loader: {e}"))?;
-    let result = vc.verify(None, &DIDKey, &mut loader).await;
-    log::debug!(
-        "legacy verify errors={:?} warnings={:?} checks={:?}",
-        result.errors,
-        result.warnings,
-        result.checks
-    );
-    if !result.errors.is_empty() {
-        return Err(VcVerificationError::Legacy(result.errors).into());
-    }
+    let params = VerificationParameters::from_resolver(resolver)
+        .with_json_ld_loader(loader)
+        .with_date_time(at);
+    let outcome = vc.verify(params).await.map_err(VcVerificationError::from)?;
+    outcome.map_err(VcVerificationError::from)?;
     Ok("VC verification result: ok (legacy path)".to_string())
 }
 
-/// Bundled W3C contexts at the ssi-contexts 0.1.5 revision — the version
-/// shipped with ssi 0.7 originally. We override the same URLs the static
-/// loader would resolve so that legacy verification sees the older context
-/// shape (notably `credentials/v2` with its `@vocab` fallback that lets
-/// custom evidence terms expand to predictable `issuer-dependent#` IRIs).
-#[cfg(not(target_arch = "wasm32"))]
-fn legacy_context_overrides() -> std::collections::HashMap<String, String> {
-    let mut map = std::collections::HashMap::new();
-    map.insert(
-        "https://www.w3.org/ns/credentials/v2".to_string(),
-        include_str!("legacy_contexts/credentials-v2.jsonld").to_string(),
-    );
-    map.insert(
-        "https://w3id.org/security/v2".to_string(),
-        include_str!("legacy_contexts/security-v2.jsonld").to_string(),
-    );
-    map.insert(
-        "https://w3id.org/security/v1".to_string(),
-        include_str!("legacy_contexts/security-v1.jsonld").to_string(),
-    );
-    map
+/// What a legacy credential's proof must satisfy besides its signature, which
+/// ssi 0.16 doesn't check for it: its `proofPurpose` is `assertionMethod`, its
+/// `verificationMethod` is a key of the credential's issuer, and its `created`
+/// is no later than `at`. A proof failing any of these is
+/// [`VcVerificationError::InvalidProof`].
+fn check_legacy_proof_binding(vc_json: &str, at: DateTime<Utc>) -> Result<(), VcVerificationError> {
+    let v: Value = serde_json::from_str(vc_json)
+        .map_err(|e| VcVerificationError::Malformed(format!("not JSON: {e}")))?;
+    let issuer = match v.get("issuer") {
+        Some(Value::String(id)) => Some(id.as_str()),
+        Some(issuer) => issuer.get("id").and_then(Value::as_str),
+        None => None,
+    }
+    .ok_or_else(|| VcVerificationError::Malformed("no issuer id".into()))?;
+    let proofs = match v.get("proof") {
+        Some(Value::Array(proofs)) => proofs.iter().collect(),
+        Some(proof) => vec![proof],
+        None => return Err(VcVerificationError::MissingProof),
+    };
+    for proof in proofs {
+        let field = |key: &str| proof.get(key).and_then(Value::as_str);
+        if field("proofPurpose") != Some("assertionMethod") {
+            return Err(VcVerificationError::InvalidProof(
+                "proof purpose is not assertionMethod".into(),
+            ));
+        }
+        let vm = field("verificationMethod").unwrap_or_default();
+        if vm.split_once('#').map_or(vm, |(controller, _)| controller) != issuer {
+            return Err(VcVerificationError::InvalidProof(format!(
+                "verificationMethod `{vm}` is not a key of the issuer `{issuer}`"
+            )));
+        }
+        let created = field("created")
+            .and_then(|d| DateTime::parse_from_rfc3339(d).ok())
+            .ok_or_else(|| {
+                VcVerificationError::InvalidProof("proof has no RFC 3339 `created`".into())
+            })?;
+        if created > at {
+            return Err(VcVerificationError::InvalidProof(format!(
+                "proof created {}, after the time judged at {}",
+                created.to_rfc3339(),
+                at.to_rfc3339()
+            )));
+        }
+    }
+    Ok(())
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+/// A legacy credential's `validFrom`, and its `validUntil` or `expirationDate`
+/// (the v1 name its issuer may have used), judged at `at`.
+fn check_legacy_validity(vc_json: &str, at: DateTime<Utc>) -> Result<(), VcVerificationError> {
+    let v: Value = serde_json::from_str(vc_json)
+        .map_err(|e| VcVerificationError::Malformed(format!("not JSON: {e}")))?;
+    let date = |key: &str| -> Result<Option<DateTime<Utc>>, VcVerificationError> {
+        v.get(key)
+            .map(|d| {
+                d.as_str()
+                    .and_then(|d| DateTime::parse_from_rfc3339(d).ok())
+                    .map(|d| d.with_timezone(&Utc))
+                    .ok_or_else(|| {
+                        VcVerificationError::Malformed(format!("`{key}` is not an RFC 3339 date"))
+                    })
+            })
+            .transpose()
+    };
+    if let Some(valid_from) = date("validFrom")? {
+        if at < valid_from {
+            return Err(VcVerificationError::NotYetValid { valid_from, at });
+        }
+    }
+    for key in ["validUntil", "expirationDate"] {
+        if let Some(valid_until) = date(key)? {
+            if at >= valid_until {
+                return Err(VcVerificationError::Expired { valid_until, at });
+            }
+        }
+    }
+    Ok(())
+}
+
 fn build_unsigned(subject: &str, adapter: &IntegritySigner) -> Result<JsonCredential> {
     use iref::UriBuf;
     use ssi::claims::vc::syntax::{IdOr, NonEmptyVec};
@@ -1201,7 +1174,6 @@ fn build_unsigned(subject: &str, adapter: &IntegritySigner) -> Result<JsonCreden
     Ok(credential)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 async fn sign(
     unsigned: JsonCredential,
     adapter: IntegritySigner,
@@ -1242,13 +1214,14 @@ async fn sign(
 }
 
 #[cfg(test)]
-#[cfg(not(target_arch = "wasm32"))]
 mod tests {
     use integrity_signer::{Ed25519Signer, SignerType};
 
     use super::*;
 
     const CAPTURED_LEGACY_ED25519_VC: &str = include_str!("../../fixtures/legacy-vc/ed25519.json");
+    /// Signed by the pre-ssi-0.16 issuer, valid 2025-01-01 to 2025-06-01.
+    const LEGACY_EXPIRED_VC: &str = include_str!("../../fixtures/legacy-vc/expired.json");
 
     const CAPTURED_LEGACY_SECP256K1_VC: &str =
         include_str!("../../fixtures/legacy-vc/secp256k1.json");
@@ -1654,9 +1627,8 @@ mod tests {
     }
 
     /// Captured from running `test_issue_and_verify_vc` on commit 82f0f2e
-    /// (last pre-ssi-0.16 commit). The OLD code's verify_vc successfully
-    /// verified this exact JSON. If our `ssi-legacy` aliased dep behaves
-    /// the same as the OLD code's ssi 0.7 dep, this should also verify.
+    /// (last pre-ssi-0.16 commit), whose verify_vc accepted this exact JSON,
+    /// so the legacy path must too.
     #[tokio::test]
     async fn test_verify_captured_old_vc() {
         let _ = env_logger::builder().is_test(true).try_init();
@@ -1737,6 +1709,66 @@ mod tests {
         }
     }
 
+    /// The proof requirements of [`check_legacy_proof_binding`]. Each is
+    /// checked before the signature, so the variant names it.
+    #[tokio::test]
+    async fn test_legacy_vc_proof_binding() {
+        let vc: Value = serde_json::from_str(CAPTURED_LEGACY_ED25519_VC).unwrap();
+        let rejection = |edit: &dyn Fn(&mut Value), at: Option<&str>| {
+            let mut edited = vc.clone();
+            edit(&mut edited);
+            let at = at.map(|t| t.parse::<DateTime<Utc>>().unwrap());
+            async move { verify_vc_with_date_time(&edited.to_string(), None, at).await }
+        };
+        let invalid_proof = |r: Result<String>| {
+            matches!(
+                r.expect_err("must not verify")
+                    .downcast_ref::<VcVerificationError>(),
+                Some(VcVerificationError::InvalidProof(_))
+            )
+        };
+
+        // Another DID as issuer: the key that signed is not the issuer's.
+        assert!(invalid_proof(
+            rejection(
+                &|v| v["issuer"] =
+                    "did:key:z6MkmwihXQDhgNbWpwpWZ5NHygqC9PtHjVW62MM8ZJSggRD4".into(),
+                None
+            )
+            .await
+        ));
+        assert!(invalid_proof(
+            rejection(
+                &|v| v["proof"]["proofPurpose"] = "authentication".into(),
+                None
+            )
+            .await
+        ));
+        assert!(invalid_proof(
+            rejection(
+                &|v| {
+                    v["proof"].as_object_mut().unwrap().remove("created");
+                },
+                None
+            )
+            .await
+        ));
+        // Judged before the proof was created, but inside the validity period.
+        let created = vc["proof"]["created"].as_str().unwrap().to_string();
+        let before: DateTime<Utc> =
+            created.parse::<DateTime<Utc>>().unwrap() - chrono::Duration::seconds(1);
+        let mut unbounded = vc.clone();
+        unbounded.as_object_mut().unwrap().remove("validFrom");
+        assert!(invalid_proof(
+            verify_vc_at(&unbounded.to_string(), None, before).await
+        ));
+        // The issuer as an object is the same issuer.
+        let issuer = vc["issuer"].clone();
+        let mut object_issuer = vc.clone();
+        object_issuer["issuer"] = serde_json::json!({ "id": issuer });
+        assert!(check_legacy_proof_binding(&object_issuer.to_string(), Utc::now()).is_ok());
+    }
+
     #[tokio::test]
     async fn test_legacy_vc_rejects_tampered_payload() {
         let mut tampered: Value = serde_json::from_str(CAPTURED_LEGACY_ED25519_VC).unwrap();
@@ -1750,7 +1782,7 @@ mod tests {
         assert!(
             matches!(
                 error.downcast_ref::<VcVerificationError>(),
-                Some(VcVerificationError::Legacy(_))
+                Some(VcVerificationError::InvalidSignature)
             ),
             "unexpected error: {error}"
         );
@@ -1770,7 +1802,7 @@ mod tests {
         assert!(
             matches!(
                 error.downcast_ref::<VcVerificationError>(),
-                Some(VcVerificationError::Legacy(_))
+                Some(VcVerificationError::InvalidSignature)
             ),
             "unexpected error: {error}"
         );
@@ -1808,9 +1840,9 @@ mod tests {
     /// aren't defined in any context the VC explicitly references — they
     /// rely on ssi-contexts 0.1.5's `@vocab` fallback in `credentials/v2`
     /// (`https://www.w3.org/ns/credentials/issuer-dependent#`) to expand
-    /// to predictable IRIs during canonicalization. The legacy verifier
+    /// to predictable IRIs during canonicalization. The legacy path
     /// feeds the 0.1.5 `credentials/v2` content to its loader directly via
-    /// [`legacy_context_overrides`], so the canonical bytes match what the
+    /// [`legacy::legacy_context_overrides`], so the canonical bytes match what the
     /// original signer hashed.
     #[tokio::test]
     async fn test_verify_legacy_vc() {
@@ -2044,16 +2076,14 @@ mod tests {
             VcVerificationError::Malformed(_)
         ));
 
-        // A legacy credential that verifies now is accepted at `at` too, but the
-        // result says `at` was not applied, and `is_legacy_vc` says so beforehand.
         assert!(is_legacy_vc(CAPTURED_LEGACY_ED25519_VC));
         assert!(!is_legacy_vc(&vc.to_string()));
 
-        // `at_applied`: judged at `at` unless legacy (with `at`) or never checked.
+        // `at_applied`: judged at `at` unless never checked.
         let legacy_vc = CAPTURED_LEGACY_ED25519_VC;
         let current_vc = vc.to_string();
         for (vc_json, at, expected) in [
-            (legacy_vc, Some(now), false),
+            (legacy_vc, Some(now), true),
             (legacy_vc, None, true),
             (current_vc.as_str(), Some(now), true),
             (
@@ -2070,25 +2100,43 @@ mod tests {
                 "{vc_json:.40} at {at:?}"
             );
         }
-        assert_eq!(
-            verify_vc_at(CAPTURED_LEGACY_ED25519_VC, None, now)
-                .await
-                .unwrap(),
-            format!("VC verification result: ok (legacy path; {LEGACY_AT_NOT_APPLIED})")
-        );
-
-        // A rejected legacy credential says when `at` was not applied.
-        let mut legacy: Value = serde_json::from_str(CAPTURED_LEGACY_ED25519_VC).unwrap();
-        legacy["credentialSubject"]["id"] = Value::String("urn:cid:tampered".into());
-        match reason(verify_vc_at(&legacy.to_string(), None, now).await) {
-            VcVerificationError::Legacy(errors) => {
-                assert_eq!(
-                    errors.last().map(String::as_str),
-                    Some(LEGACY_AT_NOT_APPLIED)
-                )
-            }
-            other => panic!("expected Legacy, got {other:?}"),
-        }
+        // A legacy credential's dates are judged at `at` too: an expired one
+        // (valid 2025-01-01 to 2025-06-01) verifies inside its validity period.
+        let at = |t: &str| t.parse::<DateTime<Utc>>().unwrap();
+        assert!(matches!(
+            reason(verify_vc(LEGACY_EXPIRED_VC, None).await),
+            VcVerificationError::Expired { .. }
+        ));
+        verify_vc_at(LEGACY_EXPIRED_VC, None, at("2025-03-01T00:00:00Z"))
+            .await
+            .unwrap();
+        assert!(matches!(
+            reason(verify_vc_at(LEGACY_EXPIRED_VC, None, at("2024-06-01T00:00:00Z")).await),
+            VcVerificationError::NotYetValid { .. }
+        ));
+        assert!(matches!(
+            reason(verify_vc_at(LEGACY_EXPIRED_VC, None, at("2025-06-01T00:00:00Z")).await),
+            VcVerificationError::Expired { .. }
+        ));
+        // A legacy `expirationDate` counts like `validUntil`.
+        let mut v1_expiry: Value = serde_json::from_str(LEGACY_EXPIRED_VC).unwrap();
+        let until = v1_expiry
+            .as_object_mut()
+            .unwrap()
+            .remove("validUntil")
+            .unwrap();
+        v1_expiry["expirationDate"] = until;
+        assert!(matches!(
+            check_legacy_validity(&v1_expiry.to_string(), at("2025-07-01T00:00:00Z")),
+            Err(VcVerificationError::Expired { .. })
+        ));
+        // A date that does not parse is malformed.
+        let mut bad_date: Value = serde_json::from_str(LEGACY_EXPIRED_VC).unwrap();
+        bad_date["validUntil"] = Value::String("soon".into());
+        assert!(matches!(
+            reason(verify_vc(&bad_date.to_string(), None).await),
+            VcVerificationError::Malformed(_)
+        ));
         assert_eq!(
             VcVerificationError::InvalidSignature.code(),
             "invalid_signature"

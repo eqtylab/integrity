@@ -153,14 +153,13 @@ pub extern "C" fn ig_vc_verify(
 /// not `NULL`, is set to a reason code (`expired`, `not_yet_valid`,
 /// `invalid_claims`, `invalid_signature`, `missing_proof`, `invalid_proof`,
 /// `malformed`, `unsupported_suite`, `unresolved_context`, `unresolved_key`,
-/// `unverifiable`, `legacy_rejected`) for the caller to free, or to `NULL` when
+/// `unverifiable`) for the caller to free, or to `NULL` when
 /// the failure is not about the credential (a bad `at_rfc3339`, for example).
 /// On success it is set to `NULL`. `*out_valid` is `false` unless the call
 /// succeeds. `*out_at_applied`, when `out_at_applied` is not `NULL`, says
 /// whether the dates were judged at `at_rfc3339` (or now, when it is `NULL`):
-/// it is `false` when a time was given but the credential is a legacy
-/// (pre-ssi-0.16) one, which is judged at the current time, and `false` when
-/// the call failed before the credential was checked; otherwise `true`.
+/// it is `false` when the call failed before the credential was checked;
+/// otherwise `true`.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn ig_vc_verify_at(

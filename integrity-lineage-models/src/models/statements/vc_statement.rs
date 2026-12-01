@@ -156,6 +156,25 @@ mod tests {
     use super::*;
     use crate::models::statements::Statement;
 
+    /// A registration of a credential issued before ssi 0.16, hashed under the
+    /// legacy W3C contexts, recomputes to its own `@id`. The FFI's
+    /// `ig_lineage_statement_compute_cid` goes through the same function.
+    #[tokio::test]
+    async fn legacy_credential_registration_recomputes_its_id() {
+        let json = include_str!("../../../../fixtures/legacy-vc/credential-registration.json");
+        let id = serde_json::from_str::<serde_json::Value>(json).unwrap()["@id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let Statement::CredentialRegistration(statement) = serde_json::from_str(json).unwrap()
+        else {
+            panic!("expected a CredentialRegistration");
+        };
+
+        assert_eq!(statement.get_id(), id);
+        assert_eq!(super::super::compute_cid(&statement).await.unwrap(), id);
+    }
+
     /// Creates a minimal valid W3C VC for testing
     fn create_test_credential() -> JsonCredential {
         let vc_json = json!({
