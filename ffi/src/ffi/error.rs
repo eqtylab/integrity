@@ -67,6 +67,10 @@ fn classify_anyhow(err: &anyhow::Error) -> IgStatus {
         };
     }
 
+    if err.downcast_ref::<crate::vc::IssuerNotSigner>().is_some() {
+        return IgStatus::InvalidInput;
+    }
+
     if err.downcast_ref::<serde_json::Error>().is_some() {
         return IgStatus::JsonError;
     }
@@ -141,5 +145,19 @@ where
             set_error(err_out, "panic in FFI function");
             IgStatus::InternalError
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn issuer_not_signer_is_invalid_input() {
+        let err = anyhow::Error::from(crate::vc::IssuerNotSigner {
+            issuer: "did:key:zIssuer".into(),
+            signer: "did:key:zSigner".into(),
+        });
+        assert_eq!(classify_anyhow(&err), IgStatus::InvalidInput);
     }
 }

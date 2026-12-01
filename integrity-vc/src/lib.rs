@@ -15,7 +15,7 @@ use ssi::{
         data_integrity::{AnySuite, CryptographicSuite, DataIntegrity, ProofOptions},
         vc::v2::syntax::JsonCredential,
         Invalid, InvalidClaims, InvalidProof, ProofValidationError, SignatureEnvironment,
-        VerificationParameters,
+        ValidateClaims, VerificationParameters,
     },
     dids::{AnyDidMethod, VerificationMethodDIDResolver},
     verification_methods::{AnyMethod, ProofPurpose},
@@ -248,8 +248,8 @@ pub async fn allocate_credential_status(
 /// has to resolve — an unknown one is a hard error, never a silent skip.
 /// A credential using only the W3C base contexts can pass `None`.
 ///
-/// Fails if the credential's `issuer` is not the signer's DID, since
-/// [`verify_vc`] would reject the result.
+/// Fails with [`IssuerNotSigner`] if the credential's `issuer` is not the
+/// signer's DID, since [`verify_vc`] would reject the result.
 pub async fn sign_vc(
     unsigned: JsonCredential,
     signer: SignerType,
@@ -332,7 +332,7 @@ pub enum VcVerificationError {
     },
     /// Another claim failed validation. The signature was not checked.
     InvalidClaims(String),
-    /// The signature does not verify under the issuer's key.
+    /// The signature does not verify under the key the proof names.
     InvalidSignature,
     /// The proof is present but does not fit the key or algorithm it names.
     InvalidProof(String),
@@ -358,8 +358,8 @@ pub enum VcVerificationError {
     /// A JSON-LD context the credential names did not load, so the proof could
     /// not be completed. A rejection: see the type's docs.
     UnresolvedContext(String),
-    /// The key the proof names did not resolve: the issuer's DID could not be
-    /// resolved, or its document has no such key. A rejection: see the type's
+    /// The key the proof names did not resolve: its DID could not be resolved,
+    /// or the DID's document has no such key. A rejection: see the type's
     /// docs.
     UnresolvedKey(String),
     /// The proof could not be completed, for a reason the other variants do not
@@ -425,6 +425,29 @@ impl std::fmt::Display for VcVerificationError {
 }
 
 impl std::error::Error for VcVerificationError {}
+
+/// [`sign_vc`] was asked to sign a credential whose `issuer` is not the
+/// signer's DID. [`verify_vc`] would reject the result, so nothing is signed.
+/// Recover it with `err.downcast_ref::<IssuerNotSigner>()`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssuerNotSigner {
+    /// The credential's `issuer`.
+    pub issuer: String,
+    /// The signer's DID.
+    pub signer: String,
+}
+
+impl std::fmt::Display for IssuerNotSigner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "credential issuer `{}` is not the signer `{}`",
+            self.issuer, self.signer
+        )
+    }
+}
+
+impl std::error::Error for IssuerNotSigner {}
 
 impl From<Invalid> for VcVerificationError {
     fn from(e: Invalid) -> Self {
@@ -585,9 +608,14 @@ pub async fn verify_vc_with_date_time(
     if let Some(at) = at {
         params = params.with_date_time(at);
     }
+    // `verify` judges the dates before the proof too. Judging them here first
+    // keeps that order while the issuer is checked before any key resolves.
+    vc.claims
+        .validate_claims(&params, &vc.proofs)
+        .map_err(|e| VcVerificationError::from(Invalid::Claims(e)))?;
+    check_signed_by_issuer(&vc)?;
     let outcome = vc.verify(params).await.map_err(VcVerificationError::from)?;
     outcome.map_err(VcVerificationError::from)?;
-    check_signed_by_issuer(&vc)?;
     Ok("VC verification result: ok".to_string())
 }
 
@@ -606,6 +634,9 @@ fn key_controller(verification_method: &str) -> &str {
 /// its controller, the `verificationMethod` IRI before `#`, is the issuer's
 /// DID. One such proof is enough, since ssi requires every proof to verify.
 fn check_signed_by_issuer(vc: &SignedVc) -> Result<(), VcVerificationError> {
+    if vc.proofs.is_empty() {
+        return Err(VcVerificationError::MissingProof);
+    }
     let issuer = vc.claims.issuer.id().as_str();
     let signed_by_issuer = vc
         .proofs
@@ -1220,7 +1251,11 @@ async fn sign(
     let issuer = unsigned.issuer.id().as_str();
     let signer_did = key_controller(vm_iri.as_str());
     if issuer != signer_did {
-        bail!("credential issuer `{issuer}` is not the signer `{signer_did}`");
+        return Err(IssuerNotSigner {
+            issuer: issuer.to_string(),
+            signer: signer_did.to_string(),
+        }
+        .into());
     }
     sign_unchecked(unsigned, adapter, contexts).await
 }
@@ -1763,8 +1798,8 @@ mod tests {
     }
 
     /// The proof requirements of [`check_legacy_proof_binding`] and
-    /// [`check_signed_by_issuer`]. On the legacy path each is checked before
-    /// the signature, so the variant names it.
+    /// [`check_signed_by_issuer`]. Each is checked before the signature, so the
+    /// variant names it.
     #[tokio::test]
     async fn test_legacy_vc_proof_binding() {
         let vc: Value = serde_json::from_str(CAPTURED_LEGACY_ED25519_VC).unwrap();
@@ -2019,8 +2054,6 @@ mod tests {
         ));
     }
 
-    /// Each way a proof can fail reads as the right variant: a corrupted
-    /// signature is a verdict, never "could not be checked".
     /// A proof must be made with a key of the credential's issuer: one that
     /// verifies under some other key is rejected.
     #[tokio::test]
@@ -2052,14 +2085,17 @@ mod tests {
                 .unwrap()
         };
         // `sign_vc` refuses to make one.
-        assert!(sign_vc(unsigned(&claimed_issuer), signer.clone(), None)
+        let err = sign_vc(unsigned(&claimed_issuer), signer.clone(), None)
             .await
-            .unwrap_err()
-            .to_string()
-            .contains("is not the signer"));
+            .unwrap_err();
+        assert_eq!(
+            err.downcast_ref::<IssuerNotSigner>()
+                .map(|e| e.issuer.as_str()),
+            Some(claimed_issuer.as_str())
+        );
 
         let forged = forge(unsigned(&claimed_issuer), signer.clone()).await;
-        let err = verify(forged).await.unwrap_err();
+        let err = verify(forged.clone()).await.unwrap_err();
         let reason = err.downcast_ref::<VcVerificationError>().unwrap();
         assert_eq!(
             reason,
@@ -2068,6 +2104,26 @@ mod tests {
             }
         );
         assert_eq!(reason.code(), "issuer_key_mismatch");
+
+        // The issuer is checked after the dates but before any key resolves, so
+        // a key another party controls is never fetched.
+        let mut remote_key = serde_json::to_value(&forged).unwrap();
+        remote_key["proof"]["verificationMethod"] = "did:web:unresolvable.invalid#key-1".into();
+        let remote_key = serde_json::to_string(&remote_key).unwrap();
+        assert!(matches!(
+            verify_vc(&remote_key, None)
+                .await
+                .unwrap_err()
+                .downcast_ref(),
+            Some(VcVerificationError::IssuerKeyMismatch { .. })
+        ));
+        let mut expired = serde_json::to_value(&forged).unwrap();
+        expired["validUntil"] = "2000-01-01T00:00:00Z".into();
+        let expired = serde_json::to_string(&expired).unwrap();
+        assert!(matches!(
+            verify_vc(&expired, None).await.unwrap_err().downcast_ref(),
+            Some(VcVerificationError::Expired { .. })
+        ));
 
         // `issuer` as an object is bound by its `id`.
         let mut object_issuer = serde_json::to_value(unsigned(&signer_did)).unwrap();
@@ -2086,6 +2142,8 @@ mod tests {
         ));
     }
 
+    /// Each way a proof can fail reads as the right variant: a corrupted
+    /// signature is a verdict, never "could not be checked".
     #[tokio::test]
     async fn test_vc_verification_error_variants() {
         let _ = env_logger::builder().is_test(true).try_init();
@@ -2155,9 +2213,10 @@ mod tests {
             reason(verify_vc_at(&bad_type, None, now).await),
             VcVerificationError::Malformed(_)
         ));
-        // A DID method this library does not resolve, and a key the issuer's
-        // document does not hold, are both an unresolved key.
+        // An issuer whose DID method this library does not resolve, and a key
+        // the issuer's document does not hold, are both an unresolved key.
         let unknown_method = with(&|v| {
+            v["issuer"] = Value::String("did:nosuchmethod:abc".into());
             v["proof"]["verificationMethod"] = Value::String("did:nosuchmethod:abc#k".into())
         });
         assert!(matches!(
