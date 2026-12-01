@@ -153,7 +153,7 @@ pub extern "C" fn ig_vc_verify(
 /// not `NULL`, is set to a reason code (`expired`, `not_yet_valid`,
 /// `invalid_claims`, `invalid_signature`, `missing_proof`, `invalid_proof`,
 /// `malformed`, `unsupported_suite`, `unresolved_context`, `unresolved_key`,
-/// `unverifiable`, `legacy_rejected`) for the caller to free, or to `NULL` when
+/// `unverifiable`) for the caller to free, or to `NULL` when
 /// the failure is not about the credential (a bad `at_rfc3339`, for example).
 /// On success it is set to `NULL`. `*out_valid` is `false` unless the call
 /// succeeds. `*out_at_applied`, when `out_at_applied` is not `NULL`, says

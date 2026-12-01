@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use anyhow::{anyhow, bail, Result};
 use chrono::{DateTime, Utc};
+use integrity_jsonld::legacy;
 use integrity_signer::SignerType;
 use serde_json::Value;
 /// Re-export so callers (FFI, lineage-models, examples) don't depend on ssi
@@ -290,8 +291,7 @@ pub async fn verify_vc(vc_json: &str, contexts: Option<HashMap<String, String>>)
 /// It travels inside the returned `anyhow::Error`, so the functions' signatures
 /// are unchanged; `err.downcast_ref::<VcVerificationError>()` recovers it, and
 /// [`code`](Self::code) gives a stable reason code. The messages keep their
-/// prefixes (`invalid VC proof:`, `verification error:`, `legacy VC verification
-/// failed:`), but what follows a claim or proof failure's prefix is new text,
+/// prefixes (`invalid VC proof:`, `verification error:`), but what follows a claim or proof failure's prefix is new text,
 /// no longer ssi's Debug output: `Claims(Expired { .. })` now reads `expired:
 /// valid until …, judged at …`. Match on the variant, not the message. ssi
 /// reports an unsupported suite, a context that did not load and a key that did
@@ -355,15 +355,13 @@ pub enum VcVerificationError {
     /// The proof could not be completed, for a reason the other variants do not
     /// name. A rejection: see the type's docs.
     Unverifiable(String),
-    /// The pre-ssi-0.16 verifier rejected the credential, with its errors.
-    Legacy(Vec<String>),
 }
 
 impl VcVerificationError {
     /// A stable reason code: `expired`, `not_yet_valid`, `invalid_claims`,
     /// `invalid_signature`, `missing_proof`, `invalid_proof`, `malformed`,
     /// `unsupported_suite`, `unresolved_context`, `unresolved_key`,
-    /// `unverifiable` or `legacy_rejected`.
+    /// or `unverifiable`.
     pub fn code(&self) -> &'static str {
         match self {
             Self::Expired { .. } => "expired",
@@ -377,7 +375,6 @@ impl VcVerificationError {
             Self::UnresolvedContext(_) => "unresolved_context",
             Self::UnresolvedKey(_) => "unresolved_key",
             Self::Unverifiable(_) => "unverifiable",
-            Self::Legacy(_) => "legacy_rejected",
         }
     }
 }
@@ -406,7 +403,6 @@ impl std::fmt::Display for VcVerificationError {
             | Self::UnresolvedContext(e)
             | Self::UnresolvedKey(e)
             | Self::Unverifiable(e) => write!(f, "verification error: {e}"),
-            Self::Legacy(errors) => write!(f, "legacy VC verification failed: {errors:?}"),
         }
     }
 }
@@ -517,11 +513,11 @@ impl VcVerificationError {
 ///
 /// # Legacy credentials
 ///
-/// Credentials created before ssi 0.16 ([`is_legacy_vc`]) are verified by a
-/// separate legacy verifier, with their dates judged at `at` too: `validFrom`,
-/// and `validUntil` or `expirationDate`, give [`VcVerificationError::Expired`]
-/// and [`VcVerificationError::NotYetValid`] as on the current path. The legacy
-/// verifier also requires the proof's `created` to be no later than `at`.
+/// Credentials created before ssi 0.16 ([`is_legacy_vc`]) have their dates
+/// judged at `at` too: `validFrom`, and `validUntil` or `expirationDate`, give
+/// [`VcVerificationError::Expired`] and [`VcVerificationError::NotYetValid`] as
+/// on the current path. Their proof's `created` must also be no later than
+/// `at`.
 pub async fn verify_vc_at(
     vc_json: &str,
     contexts: Option<HashMap<String, String>>,
@@ -558,8 +554,9 @@ pub async fn verify_vc_with_date_time(
 ) -> Result<String> {
     if is_legacy_vc(vc_json) {
         // `contexts` deliberately does not reach the legacy path; see
-        // `verify_legacy_vc`.
-        return verify_legacy_vc(vc_json, at).await;
+        // `verify_legacy_vc`. Boxed so this future's type does not nest a
+        // second verification future, which overflows callers' recursion limit.
+        return Box::pin(verify_legacy_vc(vc_json, at)).await;
     }
 
     let vc: SignedVc = serde_json::from_str(vc_json).map_err(|e| {
@@ -993,84 +990,103 @@ async fn check_credential_status_inner(
 /// the W3C VC 2.0 base context AND whose top-level fields include
 /// `issuanceDate` (a v1-only field that v2 doesn't define). Together these
 /// uniquely identify pre-ssi-0.16 output from this repo, which used a
-/// hybrid v1/v2 shape that ssi 0.16's strict JSON-LD pipeline can't
-/// reproduce the canonical bytes for.
+/// hybrid v1/v2 shape that only expands under the W3C contexts it was signed
+/// against ([`integrity_jsonld::legacy::legacy_context_overrides`]).
 ///
-/// Such a credential is verified by a separate legacy verifier; see
-/// [`verify_vc_at`].
+/// Such a credential is verified against those contexts; see
+/// [`verify_vc_at`]. [`integrity_jsonld::legacy::is_legacy_vc`] is the same check
+/// on a parsed value.
 pub fn is_legacy_vc(vc_json: &str) -> bool {
-    let v: Value = match serde_json::from_str(vc_json) {
-        Ok(v) => v,
-        Err(_) => return false,
-    };
-    let has_issuance_date = v.get("issuanceDate").is_some();
-    let v2_context = v
-        .get("@context")
-        .and_then(|c| c.as_array())
-        .map(|arr| {
-            arr.iter()
-                .any(|e| e.as_str() == Some("https://www.w3.org/ns/credentials/v2"))
-        })
-        .unwrap_or(false);
-    has_issuance_date && v2_context
+    serde_json::from_str(vc_json).is_ok_and(|v| legacy::is_legacy_vc(&v))
 }
 
-/// Verifies a legacy (pre-ssi-0.16) VC by dispatching to ssi 0.7, which is
-/// kept around as an aliased `ssi-legacy` dep specifically for this case.
+/// Verifies a legacy (pre-ssi-0.16) VC.
 ///
-/// Uses a custom JSON-LD context loader (`LegacyV2Loader`) that overrides
-/// `credentials/v2` with the ssi-contexts 0.1.5 content (the version ssi
-/// 0.7 originally depended on) and delegates everything else to the
-/// standard ssi-json-ld static loader. 0.1.5's `credentials/v2` includes a
-/// top-level `@vocab: "https://www.w3.org/ns/credentials/issuer-dependent#"`
-/// fallback that ssi-contexts 0.1.10 dropped — that fallback is what made
-/// `issuanceDate` and undefined evidence types expand to fallback IRIs
-/// (instead of erroring) during the original signing canonicalization.
-/// Cargo unifies ssi-contexts to 0.1.10 in our build because ssi 0.16's
-/// chain requires `>=0.1.10`, so we can't pin downward — but we CAN feed
-/// 0.1.5's content directly to the loader for the legacy path only.
+/// Those credentials were signed under ssi-contexts 0.1.5's `credentials/v2`,
+/// whose top-level `@vocab: "https://www.w3.org/ns/credentials/issuer-dependent#"`
+/// gave `issuanceDate` and undefined evidence terms fallback IRIs. The published
+/// context has no `@vocab`, so they fail to expand under it. The proof is
+/// checked with the same suites as the current path, but with
+/// [`legacy::legacy_context_overrides`] as the only contexts.
 ///
 /// Takes no caller-supplied contexts. This path exists only to verify
-/// credentials issued before the switch to ssi 0.16, and its loader starts
-/// empty and is filled solely from [`legacy_context_overrides`] — pinned to the
-/// exact bytes those credentials were signed against. Admitting anything else
+/// credentials issued before the switch to ssi 0.16, and its loader holds only
+/// the documents those credentials were signed against. Admitting anything else
 /// could change the canonicalized output and break a credential already in the
 /// wild, and no legacy credential references a vocabulary a caller would need
-/// to supply.
+/// to supply. Keys resolve through `did:key` alone, the only method these
+/// credentials were issued with.
 ///
-/// ssi 0.7 checks no validity dates itself, only that the proof was not created
-/// after the time it is judged at, so the dates are checked here first, as the
-/// current path checks claims before the proof.
+/// The credential's dates are checked first, as on the current path, then
+/// [`check_legacy_proof_binding`].
 async fn verify_legacy_vc(vc_json: &str, at: Option<DateTime<Utc>>) -> Result<String> {
-    use did_method_key_legacy::DIDKey;
-    use ssi_legacy::vc::{Credential, LinkedDataProofOptions};
-
     // A credential that does not parse is malformed, as on the current path; a
     // loader built from the bundled contexts failing is ours, and stays untyped.
-    let vc = Credential::from_json_unsigned(vc_json).map_err(|e| {
+    let vc: SignedVc = serde_json::from_str(vc_json).map_err(|e| {
         VcVerificationError::Malformed(format!("not a well-formed legacy credential: {e}"))
     })?;
-    let at_or_now = at.unwrap_or_else(Utc::now);
-    check_legacy_validity(vc_json, at_or_now)?;
-    let options = at.map(|at| LinkedDataProofOptions {
-        created: Some(at),
-        ..Default::default()
-    });
+    let at = at.unwrap_or_else(Utc::now);
+    check_legacy_validity(vc_json, at)?;
+    check_legacy_proof_binding(vc_json, at)?;
 
-    let mut loader = ssi_legacy::jsonld::ContextLoader::empty()
-        .with_context_map_from(legacy_context_overrides())
+    let resolver = VerificationMethodDIDResolver::<_, AnyMethod>::new(ssi::dids::DIDKey);
+    let loader = ssi::json_ld::ContextLoader::empty()
+        .with_context_map_from(legacy::legacy_context_overrides())
         .map_err(|e| anyhow!("failed to build legacy context loader: {e}"))?;
-    let result = vc.verify(options, &DIDKey, &mut loader).await;
-    log::debug!(
-        "legacy verify errors={:?} warnings={:?} checks={:?}",
-        result.errors,
-        result.warnings,
-        result.checks
-    );
-    if !result.errors.is_empty() {
-        return Err(VcVerificationError::Legacy(result.errors).into());
-    }
+    let params = VerificationParameters::from_resolver(resolver)
+        .with_json_ld_loader(loader)
+        .with_date_time(at);
+    let outcome = vc.verify(params).await.map_err(VcVerificationError::from)?;
+    outcome.map_err(VcVerificationError::from)?;
     Ok("VC verification result: ok (legacy path)".to_string())
+}
+
+/// What a legacy credential's proof must satisfy besides its signature, which
+/// ssi 0.16 doesn't check for it: its `proofPurpose` is `assertionMethod`, its
+/// `verificationMethod` is a key of the credential's issuer, and its `created`
+/// is no later than `at`. A proof failing any of these is
+/// [`VcVerificationError::InvalidProof`].
+fn check_legacy_proof_binding(vc_json: &str, at: DateTime<Utc>) -> Result<(), VcVerificationError> {
+    let v: Value = serde_json::from_str(vc_json)
+        .map_err(|e| VcVerificationError::Malformed(format!("not JSON: {e}")))?;
+    let issuer = match v.get("issuer") {
+        Some(Value::String(id)) => Some(id.as_str()),
+        Some(issuer) => issuer.get("id").and_then(Value::as_str),
+        None => None,
+    }
+    .ok_or_else(|| VcVerificationError::Malformed("no issuer id".into()))?;
+    let proofs = match v.get("proof") {
+        Some(Value::Array(proofs)) => proofs.iter().collect(),
+        Some(proof) => vec![proof],
+        None => return Err(VcVerificationError::MissingProof),
+    };
+    for proof in proofs {
+        let field = |key: &str| proof.get(key).and_then(Value::as_str);
+        if field("proofPurpose") != Some("assertionMethod") {
+            return Err(VcVerificationError::InvalidProof(
+                "proof purpose is not assertionMethod".into(),
+            ));
+        }
+        let vm = field("verificationMethod").unwrap_or_default();
+        if vm.split_once('#').map_or(vm, |(controller, _)| controller) != issuer {
+            return Err(VcVerificationError::InvalidProof(format!(
+                "verificationMethod `{vm}` is not a key of the issuer `{issuer}`"
+            )));
+        }
+        let created = field("created")
+            .and_then(|d| DateTime::parse_from_rfc3339(d).ok())
+            .ok_or_else(|| {
+                VcVerificationError::InvalidProof("proof has no RFC 3339 `created`".into())
+            })?;
+        if created > at {
+            return Err(VcVerificationError::InvalidProof(format!(
+                "proof created {}, after the time judged at {}",
+                created.to_rfc3339(),
+                at.to_rfc3339()
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// A legacy credential's `validFrom`, and its `validUntil` or `expirationDate`
@@ -1103,28 +1119,6 @@ fn check_legacy_validity(vc_json: &str, at: DateTime<Utc>) -> Result<(), VcVerif
         }
     }
     Ok(())
-}
-
-/// Bundled W3C contexts at the ssi-contexts 0.1.5 revision — the version
-/// shipped with ssi 0.7 originally. We override the same URLs the static
-/// loader would resolve so that legacy verification sees the older context
-/// shape (notably `credentials/v2` with its `@vocab` fallback that lets
-/// custom evidence terms expand to predictable `issuer-dependent#` IRIs).
-fn legacy_context_overrides() -> std::collections::HashMap<String, String> {
-    let mut map = std::collections::HashMap::new();
-    map.insert(
-        "https://www.w3.org/ns/credentials/v2".to_string(),
-        include_str!("legacy_contexts/credentials-v2.jsonld").to_string(),
-    );
-    map.insert(
-        "https://w3id.org/security/v2".to_string(),
-        include_str!("legacy_contexts/security-v2.jsonld").to_string(),
-    );
-    map.insert(
-        "https://w3id.org/security/v1".to_string(),
-        include_str!("legacy_contexts/security-v1.jsonld").to_string(),
-    );
-    map
 }
 
 fn build_unsigned(subject: &str, adapter: &IntegritySigner) -> Result<JsonCredential> {
@@ -1633,9 +1627,8 @@ mod tests {
     }
 
     /// Captured from running `test_issue_and_verify_vc` on commit 82f0f2e
-    /// (last pre-ssi-0.16 commit). The OLD code's verify_vc successfully
-    /// verified this exact JSON. If our `ssi-legacy` aliased dep behaves
-    /// the same as the OLD code's ssi 0.7 dep, this should also verify.
+    /// (last pre-ssi-0.16 commit), whose verify_vc accepted this exact JSON,
+    /// so the legacy path must too.
     #[tokio::test]
     async fn test_verify_captured_old_vc() {
         let _ = env_logger::builder().is_test(true).try_init();
@@ -1716,6 +1709,66 @@ mod tests {
         }
     }
 
+    /// The proof requirements of [`check_legacy_proof_binding`]. Each is
+    /// checked before the signature, so the variant names it.
+    #[tokio::test]
+    async fn test_legacy_vc_proof_binding() {
+        let vc: Value = serde_json::from_str(CAPTURED_LEGACY_ED25519_VC).unwrap();
+        let rejection = |edit: &dyn Fn(&mut Value), at: Option<&str>| {
+            let mut edited = vc.clone();
+            edit(&mut edited);
+            let at = at.map(|t| t.parse::<DateTime<Utc>>().unwrap());
+            async move { verify_vc_with_date_time(&edited.to_string(), None, at).await }
+        };
+        let invalid_proof = |r: Result<String>| {
+            matches!(
+                r.expect_err("must not verify")
+                    .downcast_ref::<VcVerificationError>(),
+                Some(VcVerificationError::InvalidProof(_))
+            )
+        };
+
+        // Another DID as issuer: the key that signed is not the issuer's.
+        assert!(invalid_proof(
+            rejection(
+                &|v| v["issuer"] =
+                    "did:key:z6MkmwihXQDhgNbWpwpWZ5NHygqC9PtHjVW62MM8ZJSggRD4".into(),
+                None
+            )
+            .await
+        ));
+        assert!(invalid_proof(
+            rejection(
+                &|v| v["proof"]["proofPurpose"] = "authentication".into(),
+                None
+            )
+            .await
+        ));
+        assert!(invalid_proof(
+            rejection(
+                &|v| {
+                    v["proof"].as_object_mut().unwrap().remove("created");
+                },
+                None
+            )
+            .await
+        ));
+        // Judged before the proof was created, but inside the validity period.
+        let created = vc["proof"]["created"].as_str().unwrap().to_string();
+        let before: DateTime<Utc> =
+            created.parse::<DateTime<Utc>>().unwrap() - chrono::Duration::seconds(1);
+        let mut unbounded = vc.clone();
+        unbounded.as_object_mut().unwrap().remove("validFrom");
+        assert!(invalid_proof(
+            verify_vc_at(&unbounded.to_string(), None, before).await
+        ));
+        // The issuer as an object is the same issuer.
+        let issuer = vc["issuer"].clone();
+        let mut object_issuer = vc.clone();
+        object_issuer["issuer"] = serde_json::json!({ "id": issuer });
+        assert!(check_legacy_proof_binding(&object_issuer.to_string(), Utc::now()).is_ok());
+    }
+
     #[tokio::test]
     async fn test_legacy_vc_rejects_tampered_payload() {
         let mut tampered: Value = serde_json::from_str(CAPTURED_LEGACY_ED25519_VC).unwrap();
@@ -1729,7 +1782,7 @@ mod tests {
         assert!(
             matches!(
                 error.downcast_ref::<VcVerificationError>(),
-                Some(VcVerificationError::Legacy(_))
+                Some(VcVerificationError::InvalidSignature)
             ),
             "unexpected error: {error}"
         );
@@ -1749,7 +1802,7 @@ mod tests {
         assert!(
             matches!(
                 error.downcast_ref::<VcVerificationError>(),
-                Some(VcVerificationError::Legacy(_))
+                Some(VcVerificationError::InvalidSignature)
             ),
             "unexpected error: {error}"
         );
@@ -1787,9 +1840,9 @@ mod tests {
     /// aren't defined in any context the VC explicitly references — they
     /// rely on ssi-contexts 0.1.5's `@vocab` fallback in `credentials/v2`
     /// (`https://www.w3.org/ns/credentials/issuer-dependent#`) to expand
-    /// to predictable IRIs during canonicalization. The legacy verifier
+    /// to predictable IRIs during canonicalization. The legacy path
     /// feeds the 0.1.5 `credentials/v2` content to its loader directly via
-    /// [`legacy_context_overrides`], so the canonical bytes match what the
+    /// [`legacy::legacy_context_overrides`], so the canonical bytes match what the
     /// original signer hashed.
     #[tokio::test]
     async fn test_verify_legacy_vc() {

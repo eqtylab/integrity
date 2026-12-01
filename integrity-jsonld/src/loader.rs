@@ -37,11 +37,13 @@ static STATIC_CONTEXTS_DIR: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/sta
 
 /// JSON-LD context loader returned by [`loader`].
 ///
-/// Lookup order: the W3C contexts ssi ships with, then caller-supplied
-/// contexts, then our static contexts. The static contexts are parsed once per
-/// process and shared, so constructing a loader is cheap.
+/// Lookup order: overrides (see [`loader_with_overrides`]), then the W3C
+/// contexts ssi ships with, then caller-supplied contexts, then our static
+/// contexts. The static contexts are parsed once per process and shared, so
+/// constructing a loader is cheap.
 #[derive(Clone)]
 pub struct IntegrityLoader {
+    overrides: Arc<ParsedContextMap>,
     additional: Arc<ParsedContextMap>,
     statics: Arc<ParsedContextMap>,
 }
@@ -54,6 +56,10 @@ impl std::fmt::Debug for IntegrityLoader {
 
 impl Loader for IntegrityLoader {
     async fn load(&self, url: &Iri) -> json_ld::LoadingResult {
+        if let Some(doc) = self.overrides.get(url) {
+            return Ok(doc.clone());
+        }
+
         if let Ok(doc) = StaticLoader.load(url).await {
             return Ok(doc);
         }
@@ -73,13 +79,28 @@ impl Loader for IntegrityLoader {
 /// our embedded static contexts, but not over ssi's built-in W3C contexts: a
 /// W3C context URL passed here is ignored.
 pub fn loader(additional_contexts: Option<HashMap<String, String>>) -> Result<IntegrityLoader> {
-    let additional = match additional_contexts {
-        Some(contexts) => parse_context_map(contexts)?,
-        None => ParsedContextMap::new(),
+    loader_with_overrides(additional_contexts, None)
+}
+
+/// [`loader`], plus `overrides` that take precedence over every other source,
+/// ssi's built-in W3C contexts included.
+///
+/// For re-expanding a document under the exact contexts it was first expanded
+/// under, when a URL it references now resolves to a different document (such
+/// as a W3C context that changed after publication). Not for supplying new
+/// vocabularies; pass those as `additional_contexts`.
+pub fn loader_with_overrides(
+    additional_contexts: Option<HashMap<String, String>>,
+    overrides: Option<HashMap<String, String>>,
+) -> Result<IntegrityLoader> {
+    let parse = |contexts: Option<HashMap<String, String>>| match contexts {
+        Some(contexts) => parse_context_map(contexts),
+        None => Ok(ParsedContextMap::new()),
     };
 
     Ok(IntegrityLoader {
-        additional: Arc::new(additional),
+        overrides: Arc::new(parse(overrides)?),
+        additional: Arc::new(parse(additional_contexts)?),
         statics: Arc::clone(parsed_static_contexts()?),
     })
 }
@@ -251,6 +272,25 @@ mod tests {
         // Static contexts not shadowed by the caller still resolve.
         let other = Iri::new("https://eqtylab.io/contexts/identity-attestation.jsonld").unwrap();
         assert!(block_on(loader.load(other)).is_ok());
+    }
+
+    #[test]
+    fn overrides_take_precedence_over_w3c() {
+        let url = "https://www.w3.org/ns/credentials/v2";
+        let override_json = r#"{"@context": {"overridden": "https://example.com/overridden"}}"#;
+        let override_map = || HashMap::from([(url.to_string(), override_json.to_string())]);
+        let iri = Iri::new(url).unwrap();
+        let (expected, _) = json_syntax::Value::parse_str(override_json).unwrap();
+
+        // A W3C URL passed as an additional context is ignored...
+        let ignored = loader(Some(override_map())).expect("loader builds");
+        let doc = block_on(ignored.load(iri)).expect("context loads");
+        assert_ne!(doc.document(), &expected);
+
+        // ...but not as an override.
+        let overridden = loader_with_overrides(None, Some(override_map())).expect("loader builds");
+        let doc = block_on(overridden.load(iri)).expect("context loads");
+        assert_eq!(doc.document(), &expected);
     }
 
     #[test]

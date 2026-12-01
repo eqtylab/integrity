@@ -18,6 +18,13 @@ not always match the Git tags; section versions follow the tags.
 
 ### Added
 
+- `integrity-jsonld`: `loader_with_overrides` and `jsonld_to_nquads_with_overrides`, taking
+  contexts that win over every other source, ssi's built-in W3C contexts included.
+  ([#70](https://github.com/eqtylab/integrity/pull/70))
+- `integrity-jsonld`: a `legacy` module with `is_legacy_vc`, `legacy_context_overrides` (the
+  pinned W3C contexts, moved from `integrity-vc`) and `statement_context_overrides`, the
+  contexts to re-hash a statement embedding a legacy VC under.
+  ([#70](https://github.com/eqtylab/integrity/pull/70))
 - `integrity-signer`: `AuthServiceSigner::create_with` takes an optional `reqwest::Client` and
   headers that the signer sends on its DID document request and on every signing request,
   so a caller can apply its own client settings and propagate a request ID or W3C trace
@@ -25,6 +32,32 @@ not always match the Git tags; section versions follow the tags.
   two new public fields, `client` and `headers`, which serde skips; code that builds the
   struct with a literal must set them, for example to `None` and `HeaderMap::new()`.
   ([#69](https://github.com/eqtylab/integrity/pull/69))
+
+### Changed
+
+- `integrity-vc`: legacy credentials (pre-ssi-0.16) are verified with ssi 0.16 against the
+  pinned contexts they were signed under, instead of with a vendored ssi 0.7. Same verdicts
+  on every legacy credential we have. Its proof requirements stay: `assertionMethod`, a key
+  of the issuer, `created` no later than `at`. Rejections give the specific reason (such as
+  `invalid_signature`) instead of `legacy_rejected`.
+  ([#70](https://github.com/eqtylab/integrity/pull/70))
+
+### Fixed
+
+- `integrity-jsonld`: `compute_rdfc_cid_for_jsonld` and `canon_nquads_from_jsonld`, and
+  `integrity-lineage-models`: `compute_cid` and `compute_cid_with_contexts` (and so the FFI's
+  `ig_lineage_statement_compute_cid`), give a `CredentialRegistration` of a pre-ssi-0.16
+  credential its original CID. Before, they gave a different one.
+  ([#70](https://github.com/eqtylab/integrity/pull/70))
+
+### Removed
+
+- **Breaking:** `integrity-vc`: `VcVerificationError::Legacy` and its `legacy_rejected`
+  code. Nothing produces them any more.
+  ([#70](https://github.com/eqtylab/integrity/pull/70))
+- The `ssi-legacy` (ssi 0.7) and `did-method-key` 0.2 dependencies, and the crates vendored
+  in `vendor/` for them.
+  ([#70](https://github.com/eqtylab/integrity/pull/70))
 
 ## [0.0.21] - 2026-11-18
 

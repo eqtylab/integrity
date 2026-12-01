@@ -37,8 +37,22 @@ pub async fn jsonld_to_nquads<I>(
 where
     I: Input,
 {
+    jsonld_to_nquads_with_overrides(input, additional_contexts, None).await
+}
+
+/// [`jsonld_to_nquads`], with `overrides` that take precedence over every other
+/// context source, ssi's built-in W3C contexts included; see
+/// [`crate::loader::loader_with_overrides`].
+pub async fn jsonld_to_nquads_with_overrides<I>(
+    input: I,
+    additional_contexts: Option<HashMap<String, String>>,
+    overrides: Option<HashMap<String, String>>,
+) -> Result<String>
+where
+    I: Input,
+{
     let input = input.convert_input()?;
-    let loader = crate::loader::loader(additional_contexts)?;
+    let loader = crate::loader::loader_with_overrides(additional_contexts, overrides)?;
 
     let (json, _) = json_syntax::Value::parse_str(&input)
         .map_err(|e| anyhow::anyhow!("failed to parse input JSON-LD: {e}"))?;

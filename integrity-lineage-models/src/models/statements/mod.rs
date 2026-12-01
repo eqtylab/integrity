@@ -41,7 +41,9 @@ use std::collections::HashMap;
 
 use anyhow::{anyhow, bail, Result};
 use chrono::{SecondsFormat, Utc};
-use integrity_jsonld::to_nquads::jsonld_to_nquads;
+use integrity_jsonld::{
+    legacy::statement_context_overrides, to_nquads::jsonld_to_nquads_with_overrides,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -129,6 +131,10 @@ where
 /// are not in the static bundle - a still-evolving vocabulary such as the
 /// vc-schema `https://ns.eqtylab.io/vc/...` documents - are passed here, the
 /// same map `integrity_vc::sign_vc` takes. Nothing is fetched over the network.
+///
+/// A statement embedding a credential issued before ssi 0.16 is expanded under the
+/// W3C contexts it was hashed with
+/// ([`integrity_jsonld::legacy::statement_context_overrides`]).
 pub async fn compute_cid_with_contexts<S>(
     statement: &S,
     contexts: Option<HashMap<String, String>>,
@@ -147,7 +153,9 @@ where
         statement
     };
 
-    let nquads = jsonld_to_nquads(statement_stripped_id, contexts).await?;
+    let overrides = statement_context_overrides(&statement_stripped_id);
+    let nquads =
+        jsonld_to_nquads_with_overrides(statement_stripped_id, contexts, overrides).await?;
     let canon_nquads = canonicalize_nquads(nquads)?;
 
     let cid = blake3_cid(multicodec::RDFC_1_0, canon_nquads.as_bytes())?;
