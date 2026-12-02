@@ -16,6 +16,8 @@ not always match the Git tags; section versions follow the tags.
 
 ## [Unreleased]
 
+## [0.0.23] - 2026-12-02
+
 ### Added
 
 - `integrity-signer`: `VCompNotarySigner` signs over one kept-alive connection
@@ -499,7 +501,8 @@ not always match the Git tags; section versions follow the tags.
 - Correct shell commands used to stage native release artifacts.
   ([#4](https://github.com/eqtylab/integrity/pull/4))
 
-[Unreleased]: https://github.com/eqtylab/integrity/compare/v0.0.22...main
+[Unreleased]: https://github.com/eqtylab/integrity/compare/v0.0.23...main
+[0.0.23]: https://github.com/eqtylab/integrity/compare/v0.0.22...v0.0.23
 [0.0.22]: https://github.com/eqtylab/integrity/compare/v0.0.21...v0.0.22
 [0.0.21]: https://github.com/eqtylab/integrity/compare/v0.0.20...v0.0.21
 [0.0.20]: https://github.com/eqtylab/integrity/compare/v0.0.19...v0.0.20
