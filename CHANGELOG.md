@@ -16,8 +16,6 @@ not always match the Git tags; section versions follow the tags.
 
 ## [Unreleased]
 
-## [0.0.22] - 2026-12-02
-
 ### Added
 
 - `integrity-signer`: `VCompNotarySigner` signs over one kept-alive connection
@@ -36,6 +34,11 @@ not always match the Git tags; section versions follow the tags.
   attributed connection instead of racing a second one open.
   **Breaking:** the signer no longer follows redirects (the previous default
   client followed up to 10), so extra headers never replay to another URL.
+
+## [0.0.22] - 2026-12-02
+
+### Added
+
 - `integrity-jsonld`: `loader_with_overrides` and `jsonld_to_nquads_with_overrides`, taking
   contexts that win over every other source, ssi's built-in W3C contexts included.
   ([#70](https://github.com/eqtylab/integrity/pull/70))
