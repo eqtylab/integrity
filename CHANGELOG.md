@@ -26,7 +26,12 @@ not always match the Git tags; section versions follow the tags.
   across `create_with_connection` calls), `create_with_headers` /
   `create_with_connection` constructors, `keep_alive()` to touch the idle
   connection, and an `extra_headers` per-request header generator. A refused
-  attribution (403) is retried up to three times on the same connection.
+  attribution (403) is retried up to three times on the same connection. Only a
+  successful response settles whether the notary attributes per connection, so a
+  transient error first (an attribution proxy's headerless 403, or a 502 before
+  the notary answers) does not disable reuse for the signer's life. Concurrent
+  calls over one `NotaryConnection` are serialized, so they share the single
+  attributed connection instead of racing a second one open.
   **Breaking:** the signer no longer follows redirects (the previous default
   client followed up to 10), so extra headers never replay to another URL.
 - `integrity-jsonld`: `loader_with_overrides` and `jsonld_to_nquads_with_overrides`, taking

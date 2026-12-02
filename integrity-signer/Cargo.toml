@@ -48,7 +48,7 @@ azure_security_keyvault = { version = "0.21", optional = true }
 reqwest = { version = "0.12", features = ["json"], optional = true }
 sha2 = { version = "0.10.8", optional = true }
 slh-dsa = { version = "0.0.3", optional = true }
-tokio = { version = "1", features = ["time"], optional = true }
+tokio = { version = "1", features = ["time", "sync"], optional = true }
 yubikey = { version = "0.8.0", features = ["untested"], optional = true }
 x509-cert = { version = "0.2.5", optional = true }
 

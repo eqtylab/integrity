@@ -71,6 +71,10 @@ const KEEP_ALIVE_IDLE: Duration = Duration::from_secs(90);
 pub struct NotaryConnection {
     clients: Arc<OnceLock<Clients>>,
     mode: Arc<AtomicU8>,
+    /// Serializes one complete exchange at a time over the shared kept-alive
+    /// socket, so a concurrent call cannot race a second connection open and a
+    /// retry keeps the connection the notary attributed.
+    gate: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[derive(Debug)]
@@ -120,8 +124,15 @@ impl NotaryConnection {
         })
     }
 
-    /// Learn the notary's mode from its first response.
+    /// Settle the notary's mode from its first *successful* response. An error
+    /// (an attribution proxy's headerless 403, or a 502 before the notary
+    /// answers) must not pin per-request mode: leaving the mode unknown keeps
+    /// requests on the kept-alive socket, so a later announcing success can
+    /// still settle on reuse.
     fn observe(&self, response: &reqwest::Response) {
+        if !response.status().is_success() {
+            return;
+        }
         let announced = response
             .headers()
             .get(CONNECTION_ATTRIBUTION_HEADER)
@@ -136,15 +147,26 @@ impl NotaryConnection {
                 .compare_exchange(MODE_UNKNOWN, mode, Ordering::Relaxed, Ordering::Relaxed);
     }
 
-    /// Rebuilds the request per retry so the extra-headers generator runs
-    /// again. A 403 is retried: it gives the notary longer to observe the socket.
+    /// Sends one complete exchange - request, retries, and body - and returns
+    /// the fully-read response, so the connection is free the moment it returns.
+    /// Rebuilds the request per retry so the extra-headers generator runs again.
+    /// A 403 is retried: it gives the notary longer to observe the socket.
     async fn send(
         &self,
         method: reqwest::Method,
         url: &str,
         extra_headers: ExtraHeaders,
         build: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
-    ) -> Result<reqwest::Response> {
+    ) -> Result<NotaryResponse> {
+        // Hold the shared socket for the whole exchange so a concurrent call
+        // cannot open a second connection and a retry stays on the attributed
+        // one. Per-request mode uses independent, closed connections, so it
+        // needs no gate.
+        let _gate = if self.mode.load(Ordering::Relaxed) == MODE_PER_REQUEST {
+            None
+        } else {
+            Some(self.gate.lock().await)
+        };
         for retry in 0..=MAX_FORBIDDEN_RETRIES {
             let request = build(with_extra_headers(
                 self.request(method.clone(), url)?,
@@ -152,16 +174,51 @@ impl NotaryConnection {
             ));
             let response = request.send().await?;
             self.observe(&response);
-            if response.status() == reqwest::StatusCode::FORBIDDEN && retry < MAX_FORBIDDEN_RETRIES
-            {
+            let status = response.status();
+            if status == reqwest::StatusCode::FORBIDDEN && retry < MAX_FORBIDDEN_RETRIES {
                 // Read the refusal fully, so the connection can carry the retry.
                 let _ = response.bytes().await;
                 retry_delay(retry).await;
                 continue;
             }
-            return Ok(response);
+            // Consume the body before the gate drops: the exchange is not
+            // complete, nor the socket free, until the body is read.
+            let bytes = response.bytes().await?.to_vec();
+            return Ok(NotaryResponse { status, bytes });
         }
         unreachable!("bounded retry loop always returns on its final attempt")
+    }
+}
+
+/// A fully-read notary response. Keeping the status and body together lets
+/// [`NotaryConnection::send`] consume the body before it frees the connection.
+struct NotaryResponse {
+    status: reqwest::StatusCode,
+    bytes: Vec<u8>,
+}
+
+impl NotaryResponse {
+    /// The body parsed as JSON.
+    fn json(&self) -> Result<Value> {
+        serde_json::from_slice(&self.bytes).with_context(|| {
+            format!(
+                "notary response is not JSON: {}",
+                String::from_utf8_lossy(&self.bytes)
+            )
+        })
+    }
+
+    /// `self` when the status is a success, else a [`NotaryHttpError`].
+    fn error_for_status(self) -> Result<Self> {
+        if self.status.is_success() {
+            Ok(self)
+        } else {
+            Err(NotaryHttpError {
+                status: self.status,
+                body: String::from_utf8_lossy(&self.bytes).into_owned(),
+            }
+            .into())
+        }
     }
 }
 
@@ -199,11 +256,11 @@ async fn get_with_extra_headers(
     connection: &NotaryConnection,
     url: &str,
     extra_headers: ExtraHeaders,
-) -> Result<reqwest::Response> {
-    let response = connection
+) -> Result<NotaryResponse> {
+    connection
         .send(reqwest::Method::GET, url, extra_headers, |request| request)
-        .await?;
-    Ok(response.error_for_status()?)
+        .await?
+        .error_for_status()
 }
 
 /// Apply freshly generated extra headers to a reqwest builder.
@@ -275,8 +332,7 @@ impl VCompNotarySigner {
         } else {
             get_with_extra_headers(client, &format!("{url}/v1/public_key"), extra_headers)
                 .await?
-                .json::<Value>()
-                .await?
+                .json()?
                 .get("public_key")
                 .ok_or_else(|| anyhow!("API response is missing `public_key` field"))?
                 .as_str()
@@ -290,8 +346,7 @@ impl VCompNotarySigner {
 
         let response = get_with_extra_headers(client, &format!("{url}/get_dids"), extra_headers)
             .await?
-            .json::<Value>()
-            .await?;
+            .json()?;
 
         let operated_by = response
             .get("operatedBy")
@@ -306,8 +361,7 @@ impl VCompNotarySigner {
         let manifest =
             get_with_extra_headers(client, &format!("{url}/v1/did_registration"), extra_headers)
                 .await?
-                .json::<Value>()
-                .await?;
+                .json()?;
 
         let signer = VCompNotarySigner {
             url: url.to_owned(),
@@ -354,8 +408,6 @@ impl VCompNotarySigner {
             &format!("{}/v1/public_key", self.url),
             self.extra_headers,
         )
-        .await?
-        .bytes()
         .await?;
         Ok(true)
     }
@@ -420,8 +472,8 @@ impl VCompNotarySigner {
             })
             .await?;
 
-        let status = res.status();
-        let bytes = res.bytes().await?;
+        let status = res.status;
+        let bytes = res.bytes;
 
         // A refusal to sign is a runtime condition, an error rather than a panic.
         if !status.is_success() {
@@ -515,6 +567,17 @@ mod connection_tests {
     /// arrives on, honouring keep-alive, and announces per-connection
     /// attribution when `announce` is set.
     async fn stand_in_notary(announce: bool) -> (String, Served) {
+        notary_with(announce, false, Duration::ZERO).await
+    }
+
+    /// As [`stand_in_notary`], but `first_403` answers the first request with a
+    /// headerless 403 (an attribution proxy still deciding), and `sign_delay`
+    /// holds each `/v1/sign` response so concurrent callers overlap.
+    async fn notary_with(
+        announce: bool,
+        first_403: bool,
+        sign_delay: Duration,
+    ) -> (String, Served) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let served: Served = Default::default();
@@ -526,6 +589,7 @@ mod connection_tests {
                 .as_bytes(),
         );
         let log = served.clone();
+        let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         tokio::spawn(async move {
             for connection in 0.. {
                 let (socket, _) = listener.accept().await.unwrap();
@@ -533,6 +597,9 @@ mod connection_tests {
                     socket,
                     connection,
                     announce,
+                    first_403,
+                    sign_delay,
+                    seen.clone(),
                     log.clone(),
                     pub_key.clone(),
                 ));
@@ -541,10 +608,14 @@ mod connection_tests {
         (url, served)
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn serve_connection(
         mut socket: tokio::net::TcpStream,
         connection: usize,
         announce: bool,
+        first_403: bool,
+        sign_delay: Duration,
+        seen: Arc<std::sync::atomic::AtomicUsize>,
         log: Served,
         pub_key: String,
     ) {
@@ -577,11 +648,28 @@ mod connection_tests {
             let close = head.contains("connection: close");
             log.lock().unwrap().push((connection, line.clone()));
 
+            // The whole stand-in's first request gets a headerless 403, as an
+            // attribution proxy does before it attributes the socket. The socket
+            // stays open, so the client's retry reuses it.
+            if first_403 && seen.fetch_add(1, Ordering::SeqCst) == 0 {
+                if socket
+                    .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+                continue;
+            }
+
             let body = if line.contains("/v1/public_key") {
                 json!({ "public_key": pub_key })
             } else if line.contains("/v1/did_registration") {
                 json!({ "statements": {}, "blobs": {} })
             } else if line.contains("/v1/sign") {
+                if !sign_delay.is_zero() {
+                    tokio::time::sleep(sign_delay).await;
+                }
                 json!({ "signature": "00".repeat(64) })
             } else {
                 json!({})
@@ -722,6 +810,63 @@ mod connection_tests {
             request.len() > 1400,
             "padded request was only {} bytes",
             request.len()
+        );
+    }
+
+    /// A headerless 403 from an attribution proxy, before the notary answers,
+    /// must not disable keep-alive for the signer's life: once the notary
+    /// announces, the signer settles on one reused connection. (Review finding:
+    /// an initial error permanently selected per-request mode.)
+    #[tokio::test]
+    async fn headerless_first_403_then_announce_settles_on_reuse() {
+        let (url, served) = notary_with(true, true, Duration::ZERO).await;
+        let signer = VCompNotarySigner::create_with_connection(
+            &url,
+            None,
+            Some(headers),
+            NotaryConnection::default(),
+        )
+        .await
+        .unwrap();
+        signer.sign(b"payload").await.unwrap();
+        assert!(
+            signer.connection.reuses_connection(),
+            "a later announcement must settle on reuse, not the first error"
+        );
+        let served = served.lock().unwrap();
+        assert!(
+            served.iter().all(|(connection, _)| *connection == 0),
+            "expected one connection, got {served:?}"
+        );
+    }
+
+    /// Concurrent calls over a shared connection must not each open their own
+    /// socket. With the notary attributing per connection, a sign racing a
+    /// keep-alive stays on the one attributed connection. (Review finding: the
+    /// idle-pool limit did not preserve one socket under concurrency.)
+    #[tokio::test]
+    async fn concurrent_calls_share_one_connection() {
+        let (url, served) = notary_with(true, false, Duration::from_millis(150)).await;
+        let signer = VCompNotarySigner::create_with_connection(
+            &url,
+            None,
+            Some(headers),
+            NotaryConnection::default(),
+        )
+        .await
+        .unwrap();
+        let s1 = signer.clone();
+        let s2 = signer.clone();
+        let (r1, r2) = tokio::join!(
+            tokio::spawn(async move { s1.sign(b"payload").await }),
+            tokio::spawn(async move { s2.keep_alive().await }),
+        );
+        r1.unwrap().unwrap();
+        r2.unwrap().unwrap();
+        let served = served.lock().unwrap();
+        assert!(
+            served.iter().all(|(connection, _)| *connection == 0),
+            "expected one connection, got {served:?}"
         );
     }
 }
