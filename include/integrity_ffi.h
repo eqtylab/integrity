@@ -199,9 +199,10 @@ IgStatus ig_vc_verify(
  * is NULL. Every reason but "malformed" (IG_STATUS_JSON_ERROR) is
  * IG_STATUS_VERIFICATION_FAILED. Every reason, "malformed" included, is a
  * rejection, never "not checked": an edited credential can produce any of them.
- * `*out_at_applied` (if `out_at_applied` is not NULL) is false when the call
- * fails before the credential is checked (a bad `at_rfc3339`, for example),
- * and true otherwise. `*out_valid` is false unless the call succeeds. */
+ * `*out_at_applied` (if `out_at_applied` is not NULL) is false when the dates
+ * were never judged: the call fails before the credential is checked (a bad
+ * `at_rfc3339`, for example), or the reason is "malformed" or
+ * "issuer_key_mismatch", which is checked first. It is true otherwise. `*out_valid` is false unless the call succeeds. */
 IgStatus ig_vc_verify_at(
     const IgRuntimeHandle *runtime,
     const char *credential_json,
