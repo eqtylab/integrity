@@ -39,7 +39,21 @@ pub async fn jsonld_to_nquads<I>(
 where
     I: Input,
 {
-    let loader = crate::loader::loader(additional_contexts)?;
+    jsonld_to_nquads_with_overrides(input, additional_contexts, None).await
+}
+
+/// [`jsonld_to_nquads`], with `overrides` that take precedence over every other
+/// context source, ssi's built-in W3C contexts included; see
+/// [`crate::loader::loader_with_overrides`].
+pub async fn jsonld_to_nquads_with_overrides<I>(
+    input: I,
+    additional_contexts: Option<HashMap<String, String>>,
+    overrides: Option<HashMap<String, String>>,
+) -> Result<String>
+where
+    I: Input,
+{
+    let loader = crate::loader::loader_with_overrides(additional_contexts, overrides)?;
     let mut expanded = expand_jsonld(input, &loader, Policy::default()).await?;
 
     // The rest of `JsonLdProcessor::to_rdf`.

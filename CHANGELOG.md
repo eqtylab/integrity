@@ -16,8 +16,70 @@ not always match the Git tags; section versions follow the tags.
 
 ## [Unreleased]
 
+### Added
+
+- `integrity-jsonld`: `loader_with_overrides` and `jsonld_to_nquads_with_overrides`, taking
+  contexts that win over every other source, ssi's built-in W3C contexts included.
+  ([#70](https://github.com/eqtylab/integrity/pull/70))
+- `integrity-jsonld`: a `legacy` module with `is_legacy_vc`, `legacy_context_overrides` (the
+  pinned W3C contexts, moved from `integrity-vc`) and `statement_context_overrides`, the
+  contexts to re-hash a statement embedding a legacy VC under.
+  ([#70](https://github.com/eqtylab/integrity/pull/70))
+- `integrity-signer`: `AuthServiceSigner::create_with` takes an optional `reqwest::Client` and
+  headers that the signer sends on its DID document request and on every signing request,
+  so a caller can apply its own client settings and propagate a request ID or W3C trace
+  context to the auth service. `create` is unchanged. **Breaking:** `AuthServiceSigner` has
+  two new public fields, `client` and `headers`, which serde skips; code that builds the
+  struct with a literal must set them, for example to `None` and `HeaderMap::new()`.
+  ([#69](https://github.com/eqtylab/integrity/pull/69))
+
 ### Changed
 
+- `integrity-vc`: legacy credentials (pre-ssi-0.16) are verified with ssi 0.16 against the
+  pinned contexts they were signed under, instead of with a vendored ssi 0.7. Same verdicts
+  on every legacy credential we have. Its proof requirements stay: `assertionMethod`, a key
+  of the issuer, `created` no later than `at`. Rejections give the specific reason (such as
+  `invalid_signature`) instead of `legacy_rejected`.
+  ([#70](https://github.com/eqtylab/integrity/pull/70))
+- `integrity-jsonld`: `jsonld_to_nquads` reuses the processed top-level `@context` of
+  a document across calls, which saves about 0.85 ms per `CredentialRegistration` CID
+  and also speeds up other statements' CIDs. Contexts are reused only when every
+  document they load is a built-in W3C context or one of the static contexts, not
+  overridden by the caller. Canonicalized output is unchanged.
+- `integrity-vc`: signing reuses processed top-level contexts through `integrity-jsonld`,
+  so signing a credential takes about 0.5 ms instead of 1.4 ms. Proofs are unchanged.
+- A locally modified `json-ld-context-processing` (see `vendor/README.md`) also reuses
+  contexts nested in a document and those ssi processes when verifying, which cuts a
+  `CredentialRegistration` CID from about 1.5 ms to 0.75 ms. Cargo only applies it to
+  dependents that declare the same `[patch.crates-io]` entry. Canonicalized output is
+  unchanged.
+
+### Fixed
+
+- `integrity-jsonld`: `compute_rdfc_cid_for_jsonld` and `canon_nquads_from_jsonld`, and
+  `integrity-lineage-models`: `compute_cid` and `compute_cid_with_contexts` (and so the FFI's
+  `ig_lineage_statement_compute_cid`), give a `CredentialRegistration` of a pre-ssi-0.16
+  credential its original CID. Before, they gave a different one.
+  ([#70](https://github.com/eqtylab/integrity/pull/70))
+
+### Removed
+
+- **Breaking:** `integrity-vc`: `VcVerificationError::Legacy` and its `legacy_rejected`
+  code. Nothing produces them any more.
+  ([#70](https://github.com/eqtylab/integrity/pull/70))
+- The `ssi-legacy` (ssi 0.7) and `did-method-key` 0.2 dependencies, and the crates vendored
+  in `vendor/` for them.
+  ([#70](https://github.com/eqtylab/integrity/pull/70))
+
+## [0.0.21] - 2026-11-18
+
+### Changed
+
+- `integrity-vc`: the crate builds for `wasm32` with all of its API, so `verify_vc`,
+  `verify_vc_at` and `VcVerificationError` are available on wasm. Before, the whole crate
+  was compiled out there. The `vcomp-notary`, `auth-service`, `akv` and `yubikey`
+  signers still need a native target.
+  ([#65](https://github.com/eqtylab/integrity/pull/65))
 - `integrity-lineage-models`: `utoipa` from 3.5.0 to 6.0.0. **Breaking:** the models'
   `ToSchema` implementations are now utoipa 6's, so an OpenAPI document that embeds
   them has to be built with utoipa 6. Serialization and the Rust API are unchanged.
@@ -32,18 +94,25 @@ not always match the Git tags; section versions follow the tags.
   computation. Canonicalized output is unchanged. **Breaking:** `loader()` returns a
   new `IntegrityLoader` instead of `ssi_json_ld::ContextLoader`. It implements
   `Clone` and `Debug`, and can be used anywhere ssi accepts a JSON-LD loader.
-- `integrity-jsonld`: `jsonld_to_nquads` reuses the processed top-level `@context` of
-  a document across calls, which saves about 0.85 ms per `CredentialRegistration` CID
-  and also speeds up other statements' CIDs. Contexts are reused only when every
-  document they load is a built-in W3C context or one of the static contexts, not
-  overridden by the caller. Canonicalized output is unchanged.
-- `integrity-vc`: signing reuses processed top-level contexts through `integrity-jsonld`,
-  so signing a credential takes about 0.5 ms instead of 1.4 ms. Proofs are unchanged.
-- A locally modified `json-ld-context-processing` (see `vendor/README.md`) also reuses
-  contexts nested in a document and those ssi processes when verifying, which cuts a
-  `CredentialRegistration` CID from about 1.5 ms to 0.75 ms. Cargo only applies it to
-  dependents that declare the same `[patch.crates-io]` entry. Canonicalized output is
-  unchanged.
+  ([#59](https://github.com/eqtylab/integrity/pull/59))
+
+### Fixed
+
+- `integrity-cid`: `compute_dir_cid` names the files in a directory with `/`-separated
+  relative paths on every platform. Before, on Windows the names used `\`, so a
+  directory with subdirectories got a different CID and file order there than on
+  Linux and macOS. Directory CIDs computed on Windows for such directories change;
+  CIDs computed on Linux and macOS are unchanged.
+- `integrity-vc`: legacy (pre-ssi-0.16) credentials now have their `validFrom` and
+  `validUntil` / `expirationDate` checked, judged at `at` like any other credential.
+  Before, the legacy verifier ignored those dates. `at_applied` and the FFI's
+  `out_at_applied` are no longer `false` for legacy credentials.
+  ([#67](https://github.com/eqtylab/integrity/pull/67))
+
+### Removed
+
+- FFI releases: the `macos-14-aarch64` bundle, since GitHub no longer runs
+  `macos-14`. Use `macos-15-aarch64`.
 
 ## [0.0.20] - 2026-10-28
 
@@ -421,7 +490,8 @@ not always match the Git tags; section versions follow the tags.
 - Correct shell commands used to stage native release artifacts.
   ([#4](https://github.com/eqtylab/integrity/pull/4))
 
-[Unreleased]: https://github.com/eqtylab/integrity/compare/v0.0.20...main
+[Unreleased]: https://github.com/eqtylab/integrity/compare/v0.0.21...main
+[0.0.21]: https://github.com/eqtylab/integrity/compare/v0.0.20...v0.0.21
 [0.0.20]: https://github.com/eqtylab/integrity/compare/v0.0.19...v0.0.20
 [0.0.19]: https://github.com/eqtylab/integrity/compare/v0.0.18...v0.0.19
 [0.0.18]: https://github.com/eqtylab/integrity/compare/v0.0.17...v0.0.18
