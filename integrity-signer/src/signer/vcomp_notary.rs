@@ -61,6 +61,12 @@ const MODE_PER_REQUEST: u8 = 2;
 /// connection the notary is about to close.
 const KEEP_ALIVE_IDLE: Duration = Duration::from_secs(90);
 
+/// Total deadline per request, including the response body. Bounds the exchange
+/// the gate holds, so a notary that accepts a request but never finishes the
+/// response cannot lock out every other signing call; the request errors, the
+/// gate drops, and callers recover.
+const NOTARY_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// The connection(s) a [`VCompNotarySigner`] sends its requests over.
 ///
 /// A notary that announces [`CONNECTION_ATTRIBUTION_HEADER`] attributes the
@@ -94,10 +100,12 @@ impl NotaryConnection {
         let keep = reqwest::Client::builder()
             .pool_max_idle_per_host(1)
             .pool_idle_timeout(KEEP_ALIVE_IDLE)
+            .timeout(NOTARY_REQUEST_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
         let per_request = reqwest::Client::builder()
             .pool_max_idle_per_host(0)
+            .timeout(NOTARY_REQUEST_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
         // A concurrent first use may have won; either pair is equivalent.
