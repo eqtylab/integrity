@@ -16,7 +16,7 @@ not always match the Git tags; section versions follow the tags.
 
 ## [Unreleased]
 
-## [0.0.22] - 2026-12-02
+## [0.0.23] - 2026-12-02
 
 ### Added
 
@@ -36,6 +36,11 @@ not always match the Git tags; section versions follow the tags.
   attributed connection instead of racing a second one open.
   **Breaking:** the signer no longer follows redirects (the previous default
   client followed up to 10), so extra headers never replay to another URL.
+
+## [0.0.22] - 2026-12-02
+
+### Added
+
 - `integrity-jsonld`: `loader_with_overrides` and `jsonld_to_nquads_with_overrides`, taking
   contexts that win over every other source, ssi's built-in W3C contexts included.
   ([#70](https://github.com/eqtylab/integrity/pull/70))
@@ -496,7 +501,8 @@ not always match the Git tags; section versions follow the tags.
 - Correct shell commands used to stage native release artifacts.
   ([#4](https://github.com/eqtylab/integrity/pull/4))
 
-[Unreleased]: https://github.com/eqtylab/integrity/compare/v0.0.22...main
+[Unreleased]: https://github.com/eqtylab/integrity/compare/v0.0.23...main
+[0.0.23]: https://github.com/eqtylab/integrity/compare/v0.0.22...v0.0.23
 [0.0.22]: https://github.com/eqtylab/integrity/compare/v0.0.21...v0.0.22
 [0.0.21]: https://github.com/eqtylab/integrity/compare/v0.0.20...v0.0.21
 [0.0.20]: https://github.com/eqtylab/integrity/compare/v0.0.19...v0.0.20
