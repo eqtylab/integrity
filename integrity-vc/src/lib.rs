@@ -15,7 +15,7 @@ use ssi::{
         data_integrity::{AnySuite, CryptographicSuite, DataIntegrity, ProofOptions},
         vc::v2::syntax::JsonCredential,
         Invalid, InvalidClaims, InvalidProof, ProofValidationError, SignatureEnvironment,
-        ValidateClaims, VerificationParameters,
+        VerificationParameters,
     },
     dids::{AnyDidMethod, VerificationMethodDIDResolver},
     verification_methods::{AnyMethod, ProofPurpose},
@@ -337,10 +337,13 @@ pub enum VcVerificationError {
     /// The proof is present but does not fit the key or algorithm it names.
     InvalidProof(String),
     /// No proof was made with a key of the credential's `issuer`, so the
-    /// credential could have been signed by anyone.
+    /// credential could have been signed by anyone. It is checked before the
+    /// dates and the signature, so neither was checked.
     IssuerKeyMismatch {
         /// The credential's `issuer`.
         issuer: String,
+        /// The DID controlling each proof's key, in proof order.
+        signers: Vec<String>,
     },
     /// The input is not a well-formed credential: it is not JSON, the JSON
     /// does not have a credential's shape, or its JSON-LD does not expand (an
@@ -408,12 +411,11 @@ impl std::fmt::Display for VcVerificationError {
             Self::InvalidClaims(e) => write!(f, "invalid VC proof: invalid claims: {e}"),
             Self::InvalidSignature => write!(f, "invalid VC proof: invalid signature"),
             Self::InvalidProof(e) => write!(f, "invalid VC proof: {e}"),
-            Self::IssuerKeyMismatch { issuer } => {
-                write!(
-                    f,
-                    "invalid VC proof: not signed by a key of the issuer `{issuer}`"
-                )
-            }
+            Self::IssuerKeyMismatch { issuer, signers } => write!(
+                f,
+                "invalid VC proof: signed by `{}`, not by a key of the issuer `{issuer}`",
+                signers.join("`, `")
+            ),
             Self::Malformed(e) => write!(f, "malformed VC: {e}"),
             Self::MissingProof => write!(f, "invalid VC proof: missing proof"),
             Self::UnsupportedSuite(e)
@@ -570,17 +572,21 @@ pub async fn verify_vc_at(
 /// `None`), given `outcome`, the result of [`verify_vc_with_date_time`] for the
 /// same `vc_json` and `at`.
 ///
-/// It is `false` when the credential was never checked: the call failed before
-/// a verdict, or with [`VcVerificationError::Malformed`] (input that is not a
-/// well-formed credential, including JSON-LD that does not expand). Otherwise
-/// it is `true`, whether the credential was accepted or rejected. Legacy
-/// credentials ([`is_legacy_vc`]) are judged at `at` like any other.
+/// It is `false` when the dates were never judged: the call failed before a
+/// verdict, with [`VcVerificationError::Malformed`] (input that is not a
+/// well-formed credential, including JSON-LD that does not expand), or with
+/// [`VcVerificationError::IssuerKeyMismatch`], which is checked first.
+/// Otherwise it is `true`, whether the credential was accepted or rejected.
+/// Legacy credentials ([`is_legacy_vc`]) are judged at `at` like any other.
 pub fn at_applied(_vc_json: &str, _at: Option<DateTime<Utc>>, outcome: &Result<String>) -> bool {
     match outcome {
         Ok(_) => true,
         Err(e) => matches!(
             e.downcast_ref::<VcVerificationError>(),
-            Some(reason) if !matches!(reason, VcVerificationError::Malformed(_))
+            Some(reason) if !matches!(
+                reason,
+                VcVerificationError::Malformed(_) | VcVerificationError::IssuerKeyMismatch { .. }
+            )
         ),
     }
 }
@@ -608,11 +614,7 @@ pub async fn verify_vc_with_date_time(
     if let Some(at) = at {
         params = params.with_date_time(at);
     }
-    // `verify` judges the dates before the proof too. Judging them here first
-    // keeps that order while the issuer is checked before any key resolves.
-    vc.claims
-        .validate_claims(&params, &vc.proofs)
-        .map_err(|e| VcVerificationError::from(Invalid::Claims(e)))?;
+    // Before `verify`, so a key another party controls is never resolved.
     check_signed_by_issuer(&vc)?;
     let outcome = vc.verify(params).await.map_err(VcVerificationError::from)?;
     outcome.map_err(VcVerificationError::from)?;
@@ -633,20 +635,22 @@ fn key_controller(verification_method: &str) -> &str {
 /// name any issuer and be signed by any key. A key belongs to the issuer when
 /// its controller, the `verificationMethod` IRI before `#`, is the issuer's
 /// DID. One such proof is enough, since ssi requires every proof to verify.
+///
+/// A credential with no proof passes, for `verify` to report as
+/// [`VcVerificationError::MissingProof`] once it has judged the dates.
 fn check_signed_by_issuer(vc: &SignedVc) -> Result<(), VcVerificationError> {
-    if vc.proofs.is_empty() {
-        return Err(VcVerificationError::MissingProof);
-    }
     let issuer = vc.claims.issuer.id().as_str();
-    let signed_by_issuer = vc
+    let signers: Vec<&str> = vc
         .proofs
         .iter()
-        .any(|proof| key_controller(proof.verification_method.id().as_str()) == issuer);
-    if signed_by_issuer {
+        .map(|proof| key_controller(proof.verification_method.id().as_str()))
+        .collect();
+    if signers.is_empty() || signers.contains(&issuer) {
         Ok(())
     } else {
         Err(VcVerificationError::IssuerKeyMismatch {
             issuer: issuer.to_string(),
+            signers: signers.into_iter().map(String::from).collect(),
         })
     }
 }
@@ -1104,9 +1108,9 @@ async fn verify_legacy_vc(vc_json: &str, at: Option<DateTime<Utc>>) -> Result<St
         VcVerificationError::Malformed(format!("not a well-formed legacy credential: {e}"))
     })?;
     let at = at.unwrap_or_else(Utc::now);
+    check_signed_by_issuer(&vc)?;
     check_legacy_validity(vc_json, at)?;
     check_legacy_proof_binding(vc_json, at)?;
-    check_signed_by_issuer(&vc)?;
 
     let resolver = VerificationMethodDIDResolver::<_, AnyMethod>::new(ssi::dids::DIDKey);
     let loader = ssi::json_ld::ContextLoader::empty()
@@ -1825,7 +1829,10 @@ mod tests {
                 .expect_err("must not verify")
                 .downcast_ref::<VcVerificationError>(),
             Some(&VcVerificationError::IssuerKeyMismatch {
-                issuer: other.into()
+                issuer: other.into(),
+                signers: vec![
+                    key_controller(vc["proof"]["verificationMethod"].as_str().unwrap()).into()
+                ],
             })
         );
         assert!(invalid_proof(
@@ -2100,13 +2107,14 @@ mod tests {
         assert_eq!(
             reason,
             &VcVerificationError::IssuerKeyMismatch {
-                issuer: claimed_issuer.clone()
+                issuer: claimed_issuer.clone(),
+                signers: vec![signer_did.clone()],
             }
         );
         assert_eq!(reason.code(), "issuer_key_mismatch");
 
-        // The issuer is checked after the dates but before any key resolves, so
-        // a key another party controls is never fetched.
+        // The issuer is checked before any key resolves, so a key another party
+        // controls is never fetched, and before the dates.
         let mut remote_key = serde_json::to_value(&forged).unwrap();
         remote_key["proof"]["verificationMethod"] = "did:web:unresolvable.invalid#key-1".into();
         let remote_key = serde_json::to_string(&remote_key).unwrap();
@@ -2120,10 +2128,12 @@ mod tests {
         let mut expired = serde_json::to_value(&forged).unwrap();
         expired["validUntil"] = "2000-01-01T00:00:00Z".into();
         let expired = serde_json::to_string(&expired).unwrap();
+        let outcome = verify_vc(&expired, None).await;
         assert!(matches!(
-            verify_vc(&expired, None).await.unwrap_err().downcast_ref(),
-            Some(VcVerificationError::Expired { .. })
+            outcome.as_ref().unwrap_err().downcast_ref(),
+            Some(VcVerificationError::IssuerKeyMismatch { .. })
         ));
+        assert!(!at_applied(&expired, None, &outcome));
 
         // `issuer` as an object is bound by its `id`.
         let mut object_issuer = serde_json::to_value(unsigned(&signer_did)).unwrap();
