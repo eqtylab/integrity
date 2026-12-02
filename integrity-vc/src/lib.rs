@@ -1,5 +1,4 @@
 mod signer_adapter;
-#[cfg(not(target_arch = "wasm32"))]
 mod suites;
 
 use std::collections::HashMap;
