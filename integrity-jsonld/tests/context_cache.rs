@@ -8,7 +8,12 @@
 use std::collections::HashMap;
 
 use futures::executor::block_on;
-use integrity_jsonld::{ig_common_context_link, loader::loader, to_nquads::jsonld_to_nquads};
+use integrity_jsonld::{
+    ig_common_context_link,
+    legacy::legacy_context_overrides,
+    loader::{loader, loader_with_overrides},
+    to_nquads::{jsonld_to_nquads, jsonld_to_nquads_with_overrides},
+};
 use json_ld::{
     context_processing::Warning, syntax::TryFromJson, Context, JsonLdProcessor, Process,
 };
@@ -20,7 +25,11 @@ type Contexts = Option<HashMap<String, String>>;
 const LEGACY_VC: &str = include_str!("../../fixtures/legacy-vc/ed25519.json");
 
 fn reference(document: &Value, contexts: Contexts) -> String {
-    let loader = loader(contexts).unwrap();
+    reference_with_overrides(document, contexts, None)
+}
+
+fn reference_with_overrides(document: &Value, contexts: Contexts, overrides: Contexts) -> String {
+    let loader = loader_with_overrides(contexts, overrides).unwrap();
     let (json, _) = json_syntax::Value::parse_str(&document.to_string()).unwrap();
     let document = json_ld::RemoteDocument::new(None, None, json);
 
@@ -102,6 +111,27 @@ fn caller_context_overriding_a_static_context() {
     assert_ne!(replaced, bundled);
 
     assert_eq!(computed(&document, None), bundled);
+}
+
+#[test]
+fn overridden_w3c_context() {
+    // A legacy VC's top-level `@context` is W3C contexts only, which the
+    // legacy overrides replace.
+    let document: Value = serde_json::from_str(LEGACY_VC).unwrap();
+    let current = reference(&document, None);
+    let legacy = reference_with_overrides(&document, None, Some(legacy_context_overrides()));
+    assert_ne!(current, legacy);
+
+    for _ in 0..2 {
+        assert_eq!(computed(&document, None), current);
+        let overridden = block_on(jsonld_to_nquads_with_overrides(
+            document.clone(),
+            None,
+            Some(legacy_context_overrides()),
+        ))
+        .unwrap();
+        assert_eq!(overridden, legacy);
+    }
 }
 
 #[test]

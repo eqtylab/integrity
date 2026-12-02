@@ -3,8 +3,8 @@
 //! Processing a document's `@context` costs far more than expanding the rest
 //! of a typical statement or credential, and most documents share one of a few
 //! top-level contexts. A processed context is reused only when every context
-//! document it loaded is frozen: one of ssi's built-in W3C contexts, or one of
-//! our static contexts that the caller's loader does not override.
+//! document it loaded is frozen: one of ssi's built-in W3C contexts or one of
+//! our static contexts, which the caller's loader does not override.
 
 use std::{
     collections::HashMap,
@@ -27,6 +27,9 @@ const MAX_ENTRIES: usize = 64;
 
 struct CachedContext {
     context: Context,
+    /// The built-in W3C contexts processing loaded. None may be overridden for
+    /// the entry to be reused.
+    builtin: Vec<IriBuf>,
     /// The static contexts processing loaded. Each must still resolve to our
     /// static document for the entry to be reused.
     bundled: Vec<IriBuf>,
@@ -140,7 +143,9 @@ async fn processed_context(
 ) -> Result<Option<Context>, expansion::Error> {
     let cached = ENTRIES.lock().unwrap().get(context).cloned();
     if let Some(entry) = cached {
-        if entry.bundled.iter().all(|iri| loader.is_bundled(iri)) {
+        if entry.builtin.iter().all(|iri| !loader.is_overridden(iri))
+            && entry.bundled.iter().all(|iri| loader.is_bundled(iri))
+        {
             return Ok(Some(entry.context.clone()));
         }
     }
@@ -168,16 +173,20 @@ async fn processed_context(
         return Ok(None);
     }
 
+    let mut builtin = Vec::new();
     let mut bundled = Vec::new();
     for iri in recording.loaded.into_inner().unwrap() {
-        if IntegrityLoader::is_builtin(&iri).await {
-            continue;
-        }
-        if !loader.is_bundled(&iri) {
+        if loader.is_overridden(&iri) {
             // Correct for this loader, but not frozen.
             return Ok(Some(active));
         }
-        bundled.push(iri);
+        if IntegrityLoader::is_builtin(&iri).await {
+            builtin.push(iri);
+        } else if loader.is_bundled(&iri) {
+            bundled.push(iri);
+        } else {
+            return Ok(Some(active));
+        }
     }
 
     let mut entries = ENTRIES.lock().unwrap();
@@ -188,6 +197,7 @@ async fn processed_context(
         context.clone(),
         Arc::new(CachedContext {
             context: active.clone(),
+            builtin,
             bundled,
         }),
     );

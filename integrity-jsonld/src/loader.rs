@@ -73,16 +73,24 @@ impl Loader for IntegrityLoader {
 }
 
 impl IntegrityLoader {
-    /// Whether `url` resolves to one of ssi's built-in W3C contexts. These
-    /// take precedence over everything else, so are the same for every loader.
+    /// Whether `url` is one of ssi's built-in W3C contexts. Unless overridden
+    /// (see [`Self::is_overridden`]), these take precedence over everything
+    /// else, so are the same for every loader.
     pub(crate) async fn is_builtin(url: &Iri) -> bool {
         StaticLoader.load(url).await.is_ok()
+    }
+
+    /// Whether `url` resolves to one of this loader's overrides.
+    pub(crate) fn is_overridden(&self, url: &Iri) -> bool {
+        self.overrides.contains_key(url)
     }
 
     /// Whether `url` resolves to one of our static contexts, rather than to a
     /// caller-supplied context of the same URL.
     pub(crate) fn is_bundled(&self, url: &Iri) -> bool {
-        !self.additional.contains_key(url) && self.statics.contains_key(url)
+        !self.is_overridden(url)
+            && !self.additional.contains_key(url)
+            && self.statics.contains_key(url)
     }
 }
 
