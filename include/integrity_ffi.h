@@ -169,7 +169,9 @@ IgStatus ig_vc_issue_revocable(
 );
 /* `contexts_json` is a JSON object mapping a context URL to the JSON-LD context
  * document served there, for any @context entry the library does not bundle.
- * Pass NULL for none; an unresolvable context is an error, never a silent skip. */
+ * Pass NULL for none; an unresolvable context is an error, never a silent skip.
+ * Returns IG_STATUS_INVALID_INPUT if the credential's `issuer` is not the
+ * signer's DID, since ig_vc_verify would reject the result. */
 IgStatus ig_vc_sign(
     const IgRuntimeHandle *runtime,
     const IgSignerHandle *signer,
@@ -191,15 +193,16 @@ IgStatus ig_vc_verify(
  * 3339 time; NULL means now). On failure, `*out_reason` (if `out_reason` is not
  * NULL) is a reason code to free with ig_string_free: "expired",
  * "not_yet_valid", "invalid_claims", "invalid_signature", "missing_proof",
- * "invalid_proof", "malformed", "unsupported_suite", "unresolved_context",
+ * "invalid_proof", "issuer_key_mismatch", "malformed", "unsupported_suite", "unresolved_context",
  * "unresolved_key" or "unverifiable"; NULL when the failure
  * is not about the credential (a bad `at_rfc3339`, for example). On success it
  * is NULL. Every reason but "malformed" (IG_STATUS_JSON_ERROR) is
  * IG_STATUS_VERIFICATION_FAILED. Every reason, "malformed" included, is a
  * rejection, never "not checked": an edited credential can produce any of them.
- * `*out_at_applied` (if `out_at_applied` is not NULL) is false when the call
- * fails before the credential is checked (a bad `at_rfc3339`, for example),
- * and true otherwise. `*out_valid` is false unless the call succeeds. */
+ * `*out_at_applied` (if `out_at_applied` is not NULL) is false when the dates
+ * were never judged: the call fails before the credential is checked (a bad
+ * `at_rfc3339`, for example), or the reason is "malformed" or
+ * "issuer_key_mismatch", which is checked first. It is true otherwise. `*out_valid` is false unless the call succeeds. */
 IgStatus ig_vc_verify_at(
     const IgRuntimeHandle *runtime,
     const char *credential_json,
