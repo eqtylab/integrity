@@ -16,6 +16,13 @@ not always match the Git tags; section versions follow the tags.
 
 ## [Unreleased]
 
+### Added
+
+- `integrity-vc`: `VcVerificationError::IssuerKeyMismatch`, code `issuer_key_mismatch`, with
+  the issuer and each proof's signer, and `IssuerNotSigner`, the error `sign_vc` returns for
+  it.
+  ([#71](https://github.com/eqtylab/integrity/pull/71))
+
 ### Changed
 
 - `integrity-signer`: `VCompNotarySigner` keeps the notary's cached DID
@@ -26,6 +33,21 @@ not always match the Git tags; section versions follow the tags.
   that iterates them by value needs `.iter()`, or `Arc::unwrap_or_clone` for owned
   entries. Their serialized form is unchanged.
   ([#63](https://github.com/eqtylab/integrity/pull/63))
+
+### Security
+
+- `integrity-vc`: `verify_vc` and `verify_vc_at` (and the FFI's `ig_vc_verify` and
+  `ig_vc_verify_at`) require a proof made with a key of the credential's `issuer`, and
+  reject the credential with `IssuerKeyMismatch` otherwise. Before, a credential naming any
+  issuer verified when signed by any key. The issuer is checked first, before the dates
+  and before any key is resolved, so `at_applied` is `false` for a credential with no
+  proof by the issuer. Legacy credentials get the same check, and give
+  `IssuerKeyMismatch` where they gave `invalid_proof`.
+  ([#71](https://github.com/eqtylab/integrity/pull/71))
+- **Breaking:** `integrity-vc`: `sign_vc` refuses a credential whose `issuer` is not the
+  signer's DID, since it would not verify. The FFI's `ig_vc_sign` returns
+  `IG_STATUS_INVALID_INPUT` for it.
+  ([#71](https://github.com/eqtylab/integrity/pull/71))
 
 ## [0.0.23] - 2026-12-02
 
@@ -52,10 +74,6 @@ not always match the Git tags; section versions follow the tags.
 
 ### Added
 
-- `integrity-vc`: `VcVerificationError::IssuerKeyMismatch`, code `issuer_key_mismatch`, with
-  the issuer and each proof's signer, and `IssuerNotSigner`, the error `sign_vc` returns for
-  it.
-  ([#71](https://github.com/eqtylab/integrity/pull/71))
 - `integrity-jsonld`: `loader_with_overrides` and `jsonld_to_nquads_with_overrides`, taking
   contexts that win over every other source, ssi's built-in W3C contexts included.
   ([#70](https://github.com/eqtylab/integrity/pull/70))
@@ -96,21 +114,6 @@ not always match the Git tags; section versions follow the tags.
 - The `ssi-legacy` (ssi 0.7) and `did-method-key` 0.2 dependencies, and the crates vendored
   in `vendor/` for them.
   ([#70](https://github.com/eqtylab/integrity/pull/70))
-
-### Security
-
-- `integrity-vc`: `verify_vc` and `verify_vc_at` (and the FFI's `ig_vc_verify` and
-  `ig_vc_verify_at`) require a proof made with a key of the credential's `issuer`, and
-  reject the credential with `IssuerKeyMismatch` otherwise. Before, a credential naming any
-  issuer verified when signed by any key. The issuer is checked first, before the dates
-  and before any key is resolved, so `at_applied` is `false` for a credential with no
-  proof by the issuer. Legacy credentials get
-  the same check, and give `IssuerKeyMismatch` where they gave `invalid_proof`.
-  ([#71](https://github.com/eqtylab/integrity/pull/71))
-- **Breaking:** `integrity-vc`: `sign_vc` refuses a credential whose `issuer` is not the
-  signer's DID, since it would not verify. The FFI's `ig_vc_sign` returns
-  `IG_STATUS_INVALID_INPUT` for it.
-  ([#71](https://github.com/eqtylab/integrity/pull/71))
 
 ## [0.0.21] - 2026-11-18
 
