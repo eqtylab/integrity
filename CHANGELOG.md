@@ -103,7 +103,8 @@ not always match the Git tags; section versions follow the tags.
   `ig_vc_verify_at`) require a proof made with a key of the credential's `issuer`, and
   reject the credential with `IssuerKeyMismatch` otherwise. Before, a credential naming any
   issuer verified when signed by any key. The issuer is checked first, before the dates
-  and before any key is resolved, so `at_applied` is `false` for it. Legacy credentials get
+  and before any key is resolved, so `at_applied` is `false` for a credential with no
+  proof by the issuer. Legacy credentials get
   the same check, and give `IssuerKeyMismatch` where they gave `invalid_proof`.
   ([#71](https://github.com/eqtylab/integrity/pull/71))
 - **Breaking:** `integrity-vc`: `sign_vc` refuses a credential whose `issuer` is not the

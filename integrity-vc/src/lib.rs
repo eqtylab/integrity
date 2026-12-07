@@ -614,7 +614,8 @@ pub async fn verify_vc_with_date_time(
     if let Some(at) = at {
         params = params.with_date_time(at);
     }
-    // Before `verify`, so a key another party controls is never resolved.
+    // Before `verify`, so no key resolves for a credential with no proof by the
+    // issuer. With one, ssi may still resolve the keys of the other proofs.
     check_signed_by_issuer(&vc)?;
     let outcome = vc.verify(params).await.map_err(VcVerificationError::from)?;
     outcome.map_err(VcVerificationError::from)?;
@@ -634,7 +635,9 @@ fn key_controller(verification_method: &str) -> &str {
 /// not that the key belongs to the `issuer`, so without this a credential could
 /// name any issuer and be signed by any key. A key belongs to the issuer when
 /// its controller, the `verificationMethod` IRI before `#`, is the issuer's
-/// DID. One such proof is enough, since ssi requires every proof to verify.
+/// DID. One such proof is enough, since ssi requires every proof to verify,
+/// but ssi then resolves the key of every proof, including those of other
+/// parties.
 ///
 /// A credential with no proof passes, for `verify` to report as
 /// [`VcVerificationError::MissingProof`] once it has judged the dates.
@@ -1099,8 +1102,8 @@ pub fn is_legacy_vc(vc_json: &str) -> bool {
 /// to supply. Keys resolve through `did:key` alone, the only method these
 /// credentials were issued with.
 ///
-/// The credential's dates are checked first, as on the current path, then
-/// [`check_legacy_proof_binding`] and [`check_signed_by_issuer`].
+/// [`check_signed_by_issuer`] is checked first, as on the current path, then
+/// the credential's dates and [`check_legacy_proof_binding`].
 async fn verify_legacy_vc(vc_json: &str, at: Option<DateTime<Utc>>) -> Result<String> {
     // A credential that does not parse is malformed, as on the current path; a
     // loader built from the bundled contexts failing is ours, and stays untyped.
@@ -2113,8 +2116,9 @@ mod tests {
         );
         assert_eq!(reason.code(), "issuer_key_mismatch");
 
-        // The issuer is checked before any key resolves, so a key another party
-        // controls is never fetched, and before the dates.
+        // With no proof by the issuer, the issuer is checked before any key
+        // resolves, so a key another party controls is not fetched, and before
+        // the dates.
         let mut remote_key = serde_json::to_value(&forged).unwrap();
         remote_key["proof"]["verificationMethod"] = "did:web:unresolvable.invalid#key-1".into();
         let remote_key = serde_json::to_string(&remote_key).unwrap();
