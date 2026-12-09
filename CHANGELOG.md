@@ -16,6 +16,8 @@ not always match the Git tags; section versions follow the tags.
 
 ## [Unreleased]
 
+## [0.0.24] - 2026-12-09
+
 ### Changed
 
 - `integrity-signer`: `VCompNotarySigner` keeps the notary's cached DID
@@ -512,7 +514,8 @@ not always match the Git tags; section versions follow the tags.
 - Correct shell commands used to stage native release artifacts.
   ([#4](https://github.com/eqtylab/integrity/pull/4))
 
-[Unreleased]: https://github.com/eqtylab/integrity/compare/v0.0.23...main
+[Unreleased]: https://github.com/eqtylab/integrity/compare/v0.0.24...main
+[0.0.24]: https://github.com/eqtylab/integrity/compare/v0.0.23...v0.0.24
 [0.0.23]: https://github.com/eqtylab/integrity/compare/v0.0.22...v0.0.23
 [0.0.22]: https://github.com/eqtylab/integrity/compare/v0.0.21...v0.0.22
 [0.0.21]: https://github.com/eqtylab/integrity/compare/v0.0.20...v0.0.21
