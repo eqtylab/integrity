@@ -220,7 +220,7 @@ pub async fn allocate_credential_status(
         "{}/credentials/status/allocate",
         status_server_url.trim_end_matches('/')
     );
-    let resp = reqwest::Client::new()
+    let resp = integrity_signer::http::client()?
         .post(&url)
         .bearer_auth(status_server_jwt)
         .header("Content-Type", "application/json")
@@ -750,7 +750,7 @@ pub async fn update_credential_status(
         "Updating credential status for '{credential_id}' ({purpose_str}={status}) via {url}"
     );
 
-    let resp = reqwest::Client::new()
+    let resp = integrity_signer::http::client()?
         .post(&url)
         .bearer_auth(status_server_jwt)
         .json(&body)
@@ -897,7 +897,7 @@ async fn check_credential_status_inner(
     // lists are W3C-shaped and never carry a caller's vocabulary.
     let loader = integrity_jsonld::loader::loader(None)?;
     let verifier = VerificationParameters::from_resolver(resolver).with_json_ld_loader(loader);
-    let http = reqwest::Client::new();
+    let http = integrity_signer::http::client()?;
 
     let mut revoked: Option<bool> = None;
     let mut suspended: Option<bool> = None;

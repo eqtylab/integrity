@@ -10,7 +10,6 @@ use azure_security_keyvault::{
 };
 use base64::engine::{general_purpose::URL_SAFE_NO_PAD as BASE64_URL_NO_PAD, Engine};
 use did_key::{DIDCore, Document, Generate, Secp256k1KeyPair};
-use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -48,7 +47,7 @@ impl AkvSigner {
             vault_url,
         } = &self.config;
 
-        let client = Arc::new(Client::new());
+        let client = Arc::new(crate::http::client()?);
         let credential = Arc::new(ClientSecretCredential::new(
             client,
             Url::parse("https://login.microsoftonline.com")?,
@@ -72,7 +71,7 @@ impl AkvSigner {
     ///
     /// A new `AkvSigner` instance with the DID document derived from the Azure key.
     pub async fn create(config: &AkvConfig, key_name: String) -> Result<Self> {
-        let client = Arc::new(Client::new());
+        let client = Arc::new(crate::http::client()?);
 
         log::debug!("creating AkvSigner");
         let AkvConfig {

@@ -8,15 +8,17 @@ default = []
 signer-ed25519 = []
 signer-p256 = []
 signer-secp256k1 = []
-signer-auth-service = ["dep:reqwest", "dep:sha2"]
-signer-vcomp-notary = ["dep:reqwest", "dep:tokio"]
+signer-auth-service = ["http", "dep:sha2"]
+signer-vcomp-notary = ["http", "dep:tokio"]
 signer-akv = [
   "dep:azure_core",
   "dep:azure_identity",
   "dep:azure_security_keyvault",
-  "dep:reqwest",
+  "http",
   "dep:sha2",
 ]
+# rustls HTTP clients on the host's root certificates (`http::client_builder`)
+http = ["dep:reqwest", "dep:rustls-native-certs"]
 signer-yubikey = ["dep:yubikey", "dep:x509-cert", "dep:sha2"]
 signer-slh-dsa = ["dep:slh-dsa"]
 signer-all = [
@@ -45,12 +47,22 @@ serde_json = "1.0"
 azure_core = { version = "0.21", optional = true }
 azure_identity = { version = "0.21", optional = true }
 azure_security_keyvault = { version = "0.21", optional = true }
-reqwest = { version = "0.12", features = ["json"], optional = true }
+# No default features: they select native-tls, and `http` picks rustls explicitly.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-manual-roots", "charset", "http2", "macos-system-configuration"], optional = true }
 sha2 = { version = "0.10.8", optional = true }
 slh-dsa = { version = "0.0.3", optional = true }
 tokio = { version = "1", features = ["time", "sync"], optional = true }
 yubikey = { version = "0.8.0", features = ["untested"], optional = true }
 x509-cert = { version = "0.2.5", optional = true }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rustls-native-certs = { version = "0.8", optional = true }
+
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
+# local TLS server for the `http` client test
+rcgen = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+# native-tls compiled in, as `ssi-status` does in real builds
+reqwest = { version = "0.12", features = ["default-tls"] }
