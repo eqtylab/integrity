@@ -1,5 +1,7 @@
 //! Signer implementations for Integrity.
 
+#[cfg(feature = "http")]
+pub mod http;
 pub mod signer;
 pub use signer::*;
 

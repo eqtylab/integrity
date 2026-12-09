@@ -16,6 +16,23 @@ not always match the Git tags; section versions follow the tags.
 
 ## [Unreleased]
 
+### Security
+
+- HTTP clients (notary, auth service and Azure Key Vault signers, credential
+  status) use rustls with the host's root certificates instead of native-tls,
+  through the new `integrity_signer::http::client_builder` (`http` feature).
+  rustls-webpki rejects chains through the compromised emSign intermediates
+  ([RUSTSEC-2026-0382](https://rustsec.org/advisories/RUSTSEC-2026-0382)) even
+  on a host that still trusts their root, and private CAs in the host store keep
+  working. rustls accepts only TLS 1.2 and 1.3 and no SHA-1 signatures. Requests
+  that `azure_security_keyvault`'s `KeyClient` makes with its own client still
+  use native-tls. The reqwest 0.13 clients in DID resolution, Google Cloud
+  Storage and `object_store` already use rustls with
+  `rustls-platform-verifier`, which checks chains with the OS verifier.
+  ([#58](https://github.com/eqtylab/integrity/issues/58))
+- `rustls-webpki` 0.103.13 → 0.103.17 and `webpki-roots` 1.0.9 → 1.0.12 in
+  `Cargo.lock`. ([#58](https://github.com/eqtylab/integrity/issues/58))
+
 ## [0.0.24] - 2026-12-09
 
 ### Changed

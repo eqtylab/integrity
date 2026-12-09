@@ -97,13 +97,13 @@ impl NotaryConnection {
             return Ok(clients);
         }
         // Redirects must not silently replay the same extra headers elsewhere.
-        let keep = reqwest::Client::builder()
+        let keep = crate::http::client_builder()
             .pool_max_idle_per_host(1)
             .pool_idle_timeout(KEEP_ALIVE_IDLE)
             .timeout(NOTARY_REQUEST_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
-        let per_request = reqwest::Client::builder()
+        let per_request = crate::http::client_builder()
             .pool_max_idle_per_host(0)
             .timeout(NOTARY_REQUEST_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
