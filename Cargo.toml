@@ -3,7 +3,6 @@ members = [
   "integrity-blob",
   "integrity-cid",
   "integrity-dsse",
-  "ffi",
   "integrity-intoto-attestation",
   "integrity-jsonld",
   "integrity-lineage-models",

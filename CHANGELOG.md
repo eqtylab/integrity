@@ -4,8 +4,8 @@ Notable changes to Integrity are recorded here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 See [CONTRIBUTING.md](CONTRIBUTING.md) for PR and release instructions.
 
-One release section covers the Rust workspace and native FFI artifacts using
-the repository's Git tag version. The FFI ABI version is independent.
+One release section covers the Rust workspace using the repository's Git tag
+version.
 Only plain `vX.Y.Z` tags receive versioned sections; candidate and unofficial
 tag changes stay under `Unreleased`.
 
@@ -15,6 +15,16 @@ dates, not verified GitHub publication dates. Early Cargo package versions did
 not always match the Git tags; section versions follow the tags.
 
 ## [Unreleased]
+
+### Removed
+
+- **Breaking:** the `integrity-ffi` crate (C ABI), its header
+  `include/integrity_ffi.h`, and the native release artifacts
+  (`integrity-ffi-*.tar.gz` and `SHA256SUMS.txt`). Releases no longer attach
+  native libraries; GitHub Releases are still created for stable tags. Callers
+  of the `ig_*` functions should use the Rust crates directly, or stay on
+  `v0.0.24` or earlier, which still build `integrity-ffi` from source.
+  ([#76](https://github.com/eqtylab/integrity/pull/76))
 
 ## [0.0.24] - 2026-12-09
 

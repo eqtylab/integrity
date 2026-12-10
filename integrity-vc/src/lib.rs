@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use integrity_jsonld::legacy;
 use integrity_signer::SignerType;
 use serde_json::Value;
-/// Re-export so callers (FFI, lineage-models, examples) don't depend on ssi
+/// Re-export so callers (lineage-models, examples) don't depend on ssi
 /// crate paths directly.
 pub use ssi::claims::vc::v2::syntax::JsonCredential as Credential;
 use ssi::{
@@ -336,9 +336,7 @@ pub enum VcVerificationError {
     /// does not have a credential's shape, or its JSON-LD does not expand (an
     /// invalid `@type`, for example). Like every variant it is a rejection:
     /// editing a signed credential can produce it (a `proof.jws` that is not a
-    /// JWS, an invalid `@type`), so it must not be read as "not checked". The
-    /// FFI reports it as `IG_STATUS_JSON_ERROR`, as it did before this type
-    /// existed.
+    /// JWS, an invalid `@type`), so it must not be read as "not checked".
     Malformed(String),
     /// The credential has no proof.
     MissingProof,

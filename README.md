@@ -31,46 +31,6 @@ Signer and blob backends are now split into dedicated workspace crates and are f
 
 Default features include local blob backends (`blob-local`, `blob-memory`) and local software signers (`signer-ed25519`, `signer-p256`, `signer-secp256k1`).
 
-
-## FFI (C ABI)
-
-The workspace includes a stable C ABI surface in `ffi/src/ffi/` for SDK bindings (including the Go SDK), packaged as the dedicated `integrity-ffi` crate.
-
-- Public header: `include/integrity_ffi.h`
-- ABI version functions:
-  - `ig_abi_version_major`
-  - `ig_abi_version_minor`
-  - `ig_abi_version_patch`
-  - `ig_abi_version_string`
-- Runtime and handle model:
-  - Create one runtime with `ig_runtime_new`
-  - Create and reuse opaque handles (signers, blob stores)
-  - Release memory with `ig_string_free`, `ig_error_free`, `ig_bytes_free`
-  - Release handles with their corresponding `*_free` function
-
-The current ABI version is `0.4.0`.
-
-### Native Artifact Releases
-
-GitHub Actions can publish prebuilt native FFI artifacts for each supported system:
-
-- Linux x86_64 (`libintegrity_ffi.so`)
-- macOS 14 aarch64 (`libintegrity_ffi.dylib`)
-- macOS 15 x86_64 (`libintegrity_ffi.dylib`)
-- macOS 15 aarch64 (`libintegrity_ffi.dylib`)
-
-Workflow: `.github/workflows/release-native-ffi.yml`
-
-- Push a version tag like `v0.3.0` to build and attach release assets to that GitHub Release.
-- Use `workflow_dispatch` with the default `dry_run: true` to build and collect artifacts without publishing a Release.
-- Stable tags require a matching version heading in `CHANGELOG.md` before builds begin.
-
-Build native FFI artifacts locally:
-
-```bash
-cargo build -p integrity-ffi --release --locked --features "blob-all,signer-all"
-```
-
 # Development
 
 Nix flake creates a dev environment with all the dependencies.
