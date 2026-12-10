@@ -157,8 +157,7 @@ mod tests {
     use crate::models::statements::Statement;
 
     /// A registration of a credential issued before ssi 0.16, hashed under the
-    /// legacy W3C contexts, recomputes to its own `@id`. The FFI's
-    /// `ig_lineage_statement_compute_cid` goes through the same function.
+    /// legacy W3C contexts, recomputes to its own `@id`.
     #[tokio::test]
     async fn legacy_credential_registration_recomputes_its_id() {
         let json = include_str!("../../../../fixtures/legacy-vc/credential-registration.json");

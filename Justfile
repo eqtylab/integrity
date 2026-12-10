@@ -9,7 +9,6 @@ fmt:
         --package integrity-blob \
         --package integrity-cid \
         --package integrity-dsse \
-        --package integrity-ffi \
         --package integrity-intoto-attestation \
         --package integrity-jsonld \
         --package integrity-lineage-models \
@@ -25,7 +24,6 @@ fmt-check:
         --package integrity-blob \
         --package integrity-cid \
         --package integrity-dsse \
-        --package integrity-ffi \
         --package integrity-intoto-attestation \
         --package integrity-jsonld \
         --package integrity-lineage-models \
