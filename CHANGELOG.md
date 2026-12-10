@@ -24,6 +24,7 @@ not always match the Git tags; section versions follow the tags.
   native libraries; GitHub Releases are still created for stable tags. Callers
   of the `ig_*` functions should use the Rust crates directly, or stay on
   `v0.0.24` or earlier, which still build `integrity-ffi` from source.
+  ([#76](https://github.com/eqtylab/integrity/pull/76))
 
 ## [0.0.24] - 2026-12-09
 
