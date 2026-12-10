@@ -3796,6 +3796,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "ssi",
  "ssi-status",
  "tokio",
@@ -3996,17 +3997,17 @@ dependencies = [
 [[package]]
 name = "json-ld-context-processing"
 version = "0.21.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "794733ae1552eb7252972da511dfe1c65ec793e21fd025f732534e994d0abe93"
 dependencies = [
  "contextual",
  "futures",
  "iref",
  "json-ld-core",
  "json-ld-syntax",
+ "json-syntax",
  "mown",
  "rdf-types",
  "thiserror 1.0.69",
+ "typeid",
 ]
 
 [[package]]
@@ -7715,6 +7716,12 @@ name = "try-lock"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
+
+[[package]]
+name = "typeid"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc7d623258602320d5c55d1bc22793b57daff0ec7efc270ea7d55ce1d5f5471c"
 
 [[package]]
 name = "typenum"

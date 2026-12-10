@@ -12,6 +12,7 @@ members = [
   "integrity-signer",
   "integrity-vc",
 ]
+exclude = ["vendor/json-ld-context-processing-0.21.4"]
 resolver = "2"
 
 [workspace.package]
@@ -120,3 +121,8 @@ integrity-intoto-attestation = { path = "integrity-intoto-attestation", default-
 integrity-dsse = { path = "integrity-dsse", default-features = false, optional = true }
 integrity-lineage-models = { path = "integrity-lineage-models", default-features = false, optional = true }
 integrity-model-signing = { path = "integrity-model-signing", default-features = false, optional = true }
+
+# Locally modified JSON-LD context processing; see vendor/README.md. Cargo
+# ignores this table in dependents, which must declare the same patch to get it.
+[patch.crates-io]
+json-ld-context-processing = { path = "vendor/json-ld-context-processing-0.21.4" }

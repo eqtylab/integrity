@@ -77,6 +77,18 @@ not always match the Git tags; section versions follow the tags.
   of the issuer, `created` no later than `at`. Rejections give the specific reason (such as
   `invalid_signature`) instead of `legacy_rejected`.
   ([#70](https://github.com/eqtylab/integrity/pull/70))
+- `integrity-jsonld`: `jsonld_to_nquads` reuses the processed top-level `@context` of
+  a document across calls, which saves about 0.85 ms per `CredentialRegistration` CID
+  and also speeds up other statements' CIDs. Contexts are reused only when every
+  document they load is a built-in W3C context or one of the static contexts, not
+  overridden by the caller. Canonicalized output is unchanged.
+- `integrity-vc`: signing reuses processed top-level contexts through `integrity-jsonld`,
+  so signing a credential takes about 0.5 ms instead of 1.4 ms. Proofs are unchanged.
+- A locally modified `json-ld-context-processing` (see `vendor/README.md`) also reuses
+  contexts nested in a document and those ssi processes when verifying, which cuts a
+  `CredentialRegistration` CID from about 1.5 ms to 0.75 ms. Cargo only applies it to
+  dependents that declare the same `[patch.crates-io]` entry. Canonicalized output is
+  unchanged.
 
 ### Fixed
 
