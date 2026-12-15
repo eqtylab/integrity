@@ -16,6 +16,15 @@ not always match the Git tags; section versions follow the tags.
 
 ## [Unreleased]
 
+### Added
+
+- `integrity-service-client`, behind the new `service-client` feature and
+  re-exported as `integrity::service_client`: an async client for the Integrity
+  Service API that registers graphs, stores blobs (single, JCS and batch) and
+  registers statements (single and batch), taking a base URL and an optional
+  bearer token. Registering a graph the service already has (HTTP 409) succeeds
+  with `GraphStatus::AlreadyRegistered`. Native targets only.
+
 ## [0.0.24] - 2026-12-09
 
 ### Changed

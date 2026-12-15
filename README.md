@@ -28,6 +28,7 @@ Signer and blob backends are now split into dedicated workspace crates and are f
   - `signer-yubikey`
   - `signer-slh-dsa`
   - `signer-all`
+- `service-client`: async HTTP client for the Integrity Service API (graphs, blobs, statements).
 
 Default features include local blob backends (`blob-local`, `blob-memory`) and local software signers (`signer-ed25519`, `signer-p256`, `signer-secp256k1`).
 

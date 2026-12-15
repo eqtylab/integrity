@@ -14,6 +14,7 @@ fmt:
         --package integrity-jsonld \
         --package integrity-lineage-models \
         --package integrity-model-signing \
+        --package integrity-service-client \
         --package integrity-signer \
         --package integrity-sigstore \
         --package integrity-vc
@@ -30,6 +31,7 @@ fmt-check:
         --package integrity-jsonld \
         --package integrity-lineage-models \
         --package integrity-model-signing \
+        --package integrity-service-client \
         --package integrity-signer \
         --package integrity-sigstore \
         --package integrity-vc \

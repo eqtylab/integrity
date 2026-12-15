@@ -8,6 +8,7 @@ members = [
   "integrity-jsonld",
   "integrity-lineage-models",
   "integrity-model-signing",
+  "integrity-service-client",
   "integrity-sigstore",
   "integrity-signer",
   "integrity-vc",
@@ -60,6 +61,7 @@ all = [
   "intoto-attestation",
   "lineage",
   "model-signing",
+  "service-client",
   "blob-all",
   "signer-all",
 ]
@@ -75,6 +77,7 @@ dsse = ["dep:integrity-dsse"]
 intoto-attestation = ["dep:integrity-intoto-attestation"]
 lineage = ["dep:integrity-lineage-models"]
 model-signing = ["dep:integrity-model-signing"]
+service-client = ["dep:integrity-service-client"]
 
 blob-local = ["blob", "integrity-blob/blob-local"]
 blob-memory = ["blob", "integrity-blob/blob-memory"]
@@ -120,3 +123,4 @@ integrity-intoto-attestation = { path = "integrity-intoto-attestation", default-
 integrity-dsse = { path = "integrity-dsse", default-features = false, optional = true }
 integrity-lineage-models = { path = "integrity-lineage-models", default-features = false, optional = true }
 integrity-model-signing = { path = "integrity-model-signing", default-features = false, optional = true }
+integrity-service-client = { path = "integrity-service-client", default-features = false, optional = true }

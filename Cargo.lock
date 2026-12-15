@@ -3584,6 +3584,7 @@ dependencies = [
  "integrity-jsonld",
  "integrity-lineage-models",
  "integrity-model-signing",
+ "integrity-service-client",
  "integrity-signer",
  "integrity-sigstore",
  "integrity-vc",
@@ -3745,6 +3746,20 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "integrity-service-client"
+version = "0.0.24"
+dependencies = [
+ "anyhow",
+ "integrity-lineage-models",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
+ "wiremock",
 ]
 
 [[package]]
