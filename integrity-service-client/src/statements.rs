@@ -1,10 +1,9 @@
-use anyhow::Result;
 use integrity_lineage_models::models::statements::Statement;
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{check, parse, Client};
+use crate::{check_count, parse, send, Client, Result};
 
 #[derive(Serialize)]
 struct CreateStatementRequest<'a> {
@@ -29,6 +28,25 @@ pub struct CreateStatementResponse {
     pub rdfc_cid: String,
 }
 
+/// One result of [`Client::create_statement_batch`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StatementBatchResult {
+    /// The ID the service stored the statement under: its `@id`, as the client never asks the
+    /// service to generate one.
+    pub statement_id: String,
+    /// CID of the statement canonicalized with JCS.
+    pub jcs_cid: String,
+    /// CID of the statement canonicalized with RDFC.
+    pub rdfc_cid: String,
+}
+
+/// Response of [`Client::create_statement_batch`]: one result per statement, in request order.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CreateStatementBatchResponse {
+    /// Each statement's stored ID and CIDs.
+    pub results: Vec<StatementBatchResult>,
+}
+
 impl Client {
     /// Registers a statement in the graph `graph_id`.
     pub async fn create_statement(
@@ -36,34 +54,37 @@ impl Client {
         graph_id: Uuid,
         statement: &Statement,
     ) -> Result<CreateStatementResponse> {
-        let resp = self
+        const WHAT: &str = "Create statement";
+        let req = self
             .request(Method::PUT, "/statements/v1")
             .json(&CreateStatementRequest {
                 statement,
                 graph_id,
-            })
-            .send()
-            .await?;
-        parse(resp, "Create statement").await
+            });
+        parse(send(req, WHAT).await?, WHAT).await
     }
 
-    /// Registers several statements in the graph `graph_id` in one request.
+    /// Registers several statements in the graph `graph_id` in one request, and returns each
+    /// one's stored ID and CIDs.
+    ///
+    /// An answer without exactly one result per statement fails with
+    /// [`crate::Error::ShortAnswer`]: the statements it leaves out may not have been stored.
     pub async fn create_statement_batch(
         &self,
         graph_id: Uuid,
         statements: &[Statement],
-    ) -> Result<()> {
-        let resp = self
-            .request(Method::PUT, "/statements/v1/batch")
-            .json(&CreateStatementBatchRequest {
-                generate_id: false,
-                graph_id,
-                issue_vc: false,
-                statements,
-            })
-            .send()
-            .await?;
-        check(resp, "Create statement batch").await?;
-        Ok(())
+    ) -> Result<CreateStatementBatchResponse> {
+        const WHAT: &str = "Create statement batch";
+        let req =
+            self.request(Method::PUT, "/statements/v1/batch")
+                .json(&CreateStatementBatchRequest {
+                    generate_id: false,
+                    graph_id,
+                    issue_vc: false,
+                    statements,
+                });
+        let answer: CreateStatementBatchResponse = parse(send(req, WHAT).await?, WHAT).await?;
+        check_count(WHAT, statements.len(), answer.results.len())?;
+        Ok(answer)
     }
 }

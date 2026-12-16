@@ -1,20 +1,28 @@
 //! HTTP client for the Integrity Service API: graphs, blobs and statements.
 
-use std::fmt;
+use std::{fmt, time::Duration};
 
-use anyhow::{anyhow, Result};
 use reqwest::{Method, RequestBuilder, Response};
 use serde::de::DeserializeOwned;
 
 mod blobs;
+mod error;
 mod graph;
 mod statements;
 #[cfg(test)]
 mod tests;
 
-pub use blobs::{BlobBatchEntry, PutResponse};
+pub use blobs::{BlobBatchEntry, BlobBatchResponse, PutResponse};
+pub use error::{Error, Result};
 pub use graph::{GraphRegistration, GraphStatus};
-pub use statements::CreateStatementResponse;
+pub use statements::{CreateStatementBatchResponse, CreateStatementResponse, StatementBatchResult};
+
+/// How long [`Client::new`]'s client waits to connect.
+pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long [`Client::new`]'s client waits for a whole call, sending to the last byte of the
+/// answer. Long enough for a batch of several MiB, which the service stores item by item
+/// before it answers.
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Client for one Integrity Service deployment.
 #[derive(Clone)]
@@ -27,11 +35,25 @@ pub struct Client {
 impl Client {
     /// Creates a client for the service at `base_url` (for example
     /// `https://integrity.example.com`), sending `bearer_token`, if given, on every request.
+    ///
+    /// Each call gives up after [`DEFAULT_CONNECT_TIMEOUT`] connecting and
+    /// [`DEFAULT_TIMEOUT`] overall, with an [`Error::Transport`] that
+    /// [`Error::is_timeout`] reports. For other limits, use [`Self::with_http_client`].
+    ///
+    /// # Panics
+    ///
+    /// If the TLS backend can't be initialised, as `reqwest::Client::new` does.
     pub fn new(base_url: impl Into<String>, bearer_token: Option<String>) -> Self {
-        Self::with_http_client(base_url, bearer_token, reqwest::Client::new())
+        let http = reqwest::Client::builder()
+            .connect_timeout(DEFAULT_CONNECT_TIMEOUT)
+            .timeout(DEFAULT_TIMEOUT)
+            .build()
+            .expect("the TLS backend could not be initialised");
+        Self::with_http_client(base_url, bearer_token, http)
     }
 
-    /// Creates a client like [`Self::new`] that sends its requests through `http`.
+    /// Creates a client like [`Self::new`] that sends its requests through `http`. Its own
+    /// timeouts apply, and a `reqwest::Client` built without one waits forever.
     pub fn with_http_client(
         base_url: impl Into<String>,
         bearer_token: Option<String>,
@@ -72,23 +94,47 @@ impl fmt::Debug for Client {
     }
 }
 
+/// Sends `req`, failing with [`Error::Transport`] if it gets no answer.
+async fn send(req: RequestBuilder, what: &str) -> Result<Response> {
+    req.send().await.map_err(|e| Error::transport(what, e))
+}
+
 /// Fails with the status and body unless `resp` is a success.
 async fn check(resp: Response, what: &str) -> Result<Response> {
-    let status = resp.status();
-    if status.is_success() {
+    if resp.status().is_success() {
         Ok(resp)
     } else {
         Err(status_error(resp, what).await)
     }
 }
 
-async fn status_error(resp: Response, what: &str) -> anyhow::Error {
+async fn status_error(resp: Response, what: &str) -> Error {
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
-    anyhow!("{what} failed with status {status}: {body}")
+    Error::status_error(what, status, body)
 }
 
 async fn parse<T: DeserializeOwned>(resp: Response, what: &str) -> Result<T> {
-    let body = check(resp, what).await?.text().await?;
-    serde_json::from_str(&body).map_err(|e| anyhow!("Failed to parse {what} response: {e}"))
+    let body = check(resp, what)
+        .await?
+        .text()
+        .await
+        .map_err(|e| Error::transport(what, e))?;
+    serde_json::from_str(&body).map_err(|e| Error::Decode {
+        operation: what.to_owned(),
+        message: e.to_string(),
+    })
+}
+
+/// Fails with [`Error::ShortAnswer`] unless a batch answered with one result per item sent.
+fn check_count(what: &str, sent: usize, answered: usize) -> Result<()> {
+    if sent == answered {
+        Ok(())
+    } else {
+        Err(Error::ShortAnswer {
+            operation: what.to_owned(),
+            sent,
+            answered,
+        })
+    }
 }

@@ -1,4 +1,7 @@
+use std::time::Duration;
+
 use integrity_lineage_models::models::statements::{DataStatement, Statement};
+use reqwest::StatusCode;
 use serde_json::{json, Value};
 use uuid::Uuid;
 use wiremock::{
@@ -6,7 +9,7 @@ use wiremock::{
     Mock, MockServer, Request, ResponseTemplate,
 };
 
-use crate::{BlobBatchEntry, Client, GraphRegistration, GraphStatus};
+use crate::{BlobBatchEntry, Client, Error, GraphRegistration, GraphStatus};
 
 const TOKEN: &str = "test-token";
 
@@ -149,19 +152,142 @@ async fn put_blob_batch_sends_entries() {
         .and(body_json(json!({
             "blobs": [{"blob": "cmF3", "cid": "bafy", "multicodec_code": 85}],
         })))
-        .respond_with(ResponseTemplate::new(204))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"results": [{"cid": "bafy"}]})),
+        )
         .expect(1)
         .mount(&server)
         .await;
 
-    client
-        .put_blob_batch(&[BlobBatchEntry {
-            blob: "cmF3".to_owned(),
-            cid: "bafy".to_owned(),
-            multicodec_code: 0x55,
-        }])
+    let answer = client.put_blob_batch(&[entry("bafy")]).await.unwrap();
+    assert_eq!(answer.results[0].cid, "bafy");
+}
+
+fn entry(cid: &str) -> BlobBatchEntry {
+    BlobBatchEntry {
+        blob: "cmF3".to_owned(),
+        cid: cid.to_owned(),
+        multicodec_code: 0x55,
+    }
+}
+
+#[tokio::test]
+async fn put_blob_batch_refuses_a_short_answer() {
+    let (server, client) = server_and_client().await;
+    Mock::given(method("PUT"))
+        .and(path("/store/v1/blob/batch"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"results": [{"cid": "bafy"}]})),
+        )
+        .mount(&server)
+        .await;
+
+    let err = client
+        .put_blob_batch(&[entry("bafy"), entry("bafz")])
         .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::ShortAnswer {
+                sent: 2,
+                answered: 1,
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+    assert!(err.is_retryable());
+}
+
+#[tokio::test]
+async fn an_unreadable_answer_is_a_decode_error() {
+    let (server, client) = server_and_client().await;
+    Mock::given(method("PUT"))
+        .and(path("/store/v1/blob/batch"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("ok"))
+        .mount(&server)
+        .await;
+
+    let err = client.put_blob_batch(&[entry("bafy")]).await.unwrap_err();
+    assert!(matches!(err, Error::Decode { .. }), "{err:?}");
+    assert!(!err.is_retryable());
+}
+
+#[tokio::test]
+async fn an_expired_key_is_a_status_not_worth_retrying() {
+    let (server, client) = server_and_client().await;
+    Mock::given(method("PUT"))
+        .and(path("/statements/v1/batch"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(json!({"error": "expired"})))
+        .mount(&server)
+        .await;
+
+    let err = client
+        .create_statement_batch(Uuid::new_v4(), &[statement("urn:uuid:one")])
+        .await
+        .unwrap_err();
+    assert_eq!(err.status(), Some(StatusCode::UNAUTHORIZED));
+    assert!(!err.is_retryable());
+    assert!(err.to_string().contains("expired"), "{err}");
+    // Callers that use anyhow keep `?`, and can still reach the status.
+    let wrapped = anyhow::Error::from(err);
+    assert_eq!(
+        wrapped.downcast_ref::<Error>().and_then(Error::status),
+        Some(StatusCode::UNAUTHORIZED)
+    );
+}
+
+#[tokio::test]
+async fn an_unavailable_service_is_worth_retrying() {
+    let (server, client) = server_and_client().await;
+    Mock::given(method("PUT"))
+        .and(path("/graph/v1"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+
+    let err = client.create_graph(&graph(None)).await.unwrap_err();
+    assert_eq!(err.status(), Some(StatusCode::SERVICE_UNAVAILABLE));
+    assert!(err.is_retryable());
+}
+
+#[tokio::test]
+async fn a_long_error_body_is_cut() {
+    let (server, client) = server_and_client().await;
+    Mock::given(method("PUT"))
+        .and(path("/store/v1/jcs"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("x".repeat(10_000)))
+        .mount(&server)
+        .await;
+
+    match client.put_jcs(&json!({})).await.unwrap_err() {
+        Error::Status { body, .. } => assert_eq!(body.chars().count(), 4097),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_slow_service_times_out_and_is_worth_retrying() {
+    let server = MockServer::start().await;
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_millis(100))
+        .build()
         .unwrap();
+    let client = Client::with_http_client(server.uri(), None, http);
+    Mock::given(method("PUT"))
+        .and(path("/store/v1/jcs"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"cid": "c"}))
+                .set_delay(Duration::from_secs(5)),
+        )
+        .mount(&server)
+        .await;
+
+    let err = client.put_jcs(&json!({})).await.unwrap_err();
+    assert!(err.is_timeout(), "{err:?}");
+    assert!(err.is_retryable());
 }
 
 #[tokio::test]
@@ -216,15 +342,25 @@ async fn create_statement_batch_sends_all_statements() {
             "issue_vc": false,
             "statements": statements,
         })))
-        .respond_with(ResponseTemplate::new(200))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"results": [
+            {"statement_id": "urn:uuid:one", "jcs_cid": "j1", "rdfc_cid": "r1"},
+            {"statement_id": "urn:uuid:two", "jcs_cid": "j2", "rdfc_cid": "r2", "extra": 1},
+        ]})))
         .expect(1)
         .mount(&server)
         .await;
 
-    client
+    let answer = client
         .create_statement_batch(graph_id, &statements)
         .await
         .unwrap();
+    let ids: Vec<_> = answer
+        .results
+        .iter()
+        .map(|r| r.statement_id.as_str())
+        .collect();
+    assert_eq!(ids, ["urn:uuid:one", "urn:uuid:two"]);
+    assert_eq!(answer.results[1].jcs_cid, "j2");
 }
 
 #[tokio::test]

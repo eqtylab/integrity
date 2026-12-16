@@ -1,9 +1,8 @@
-use anyhow::Result;
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{status_error, Client};
+use crate::{send, status_error, Client, Result};
 
 /// Request body for `PUT /graph/v1`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -30,18 +29,12 @@ impl Client {
     /// Registers a graph. Registering an ID the service already has succeeds with
     /// [`GraphStatus::AlreadyRegistered`], so registering a graph's ancestors is safe to repeat.
     pub async fn create_graph(&self, graph: &GraphRegistration) -> Result<GraphStatus> {
-        let resp = self
-            .request(Method::PUT, "/graph/v1")
-            .json(graph)
-            .send()
-            .await?;
+        let what = format!("Registering graph {}", graph.graph_id);
+        let resp = send(self.request(Method::PUT, "/graph/v1").json(graph), &what).await?;
         match resp.status() {
             StatusCode::CONFLICT => Ok(GraphStatus::AlreadyRegistered),
             s if s.is_success() => Ok(GraphStatus::Created),
-            _ => {
-                let what = format!("Registering graph {}", graph.graph_id);
-                Err(status_error(resp, &what).await)
-            }
+            _ => Err(status_error(resp, &what).await),
         }
     }
 }

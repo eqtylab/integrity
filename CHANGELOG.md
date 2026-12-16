@@ -23,7 +23,11 @@ not always match the Git tags; section versions follow the tags.
   Service API that registers graphs, stores blobs (single, JCS and batch) and
   registers statements (single and batch), taking a base URL and an optional
   bearer token. Registering a graph the service already has (HTTP 409) succeeds
-  with `GraphStatus::AlreadyRegistered`. Native targets only.
+  with `GraphStatus::AlreadyRegistered`. The batch calls return the service's
+  answer, one result per item, and fail with `Error::ShortAnswer` when it holds
+  fewer. Errors are an `Error` carrying the HTTP status and the service's
+  message, with `is_retryable()` and `is_timeout()`. `Client::new` connects
+  within 10 s and gives up on a call after 120 s. Native targets only.
 
 ## [0.0.24] - 2026-12-09
 
