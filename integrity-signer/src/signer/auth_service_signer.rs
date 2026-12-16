@@ -19,7 +19,7 @@ pub struct AuthServiceSigner {
     pub url: String,
     /// DID document retrieved from the auth service
     pub did_doc: Document,
-    /// HTTP client for requests to the auth service. `None` uses a default client.
+    /// HTTP client for requests to the auth service. `None` uses [`crate::http::client`].
     /// Not serialized.
     #[serde(skip)]
     pub client: Option<reqwest::Client>,
@@ -51,7 +51,7 @@ impl AuthServiceSigner {
     ///
     /// * `api_key` - API key for authenticating with the auth service.
     /// * `url` - Base URL of the auth service endpoint.
-    /// * `client` - HTTP client to use. `None` uses a default client.
+    /// * `client` - HTTP client to use. `None` uses [`crate::http::client`].
     /// * `headers` - Headers added to every request, such as correlation headers.
     ///
     /// # Returns
@@ -66,7 +66,7 @@ impl AuthServiceSigner {
         log::info!("Creating AuthServiceSigner from {url}");
         let response = client
             .clone()
-            .unwrap_or_default()
+            .map_or_else(crate::http::client, Ok)?
             .get(format!("{url}/api/v1/protected/did-doc"))
             .headers(headers.clone())
             .bearer_auth(&api_key)
@@ -151,7 +151,7 @@ impl Signer for AuthServiceSigner {
         let request = self
             .client
             .clone()
-            .unwrap_or_default()
+            .map_or_else(crate::http::client, Ok)?
             .post(format!("{url}/api/v1/protected/sign"))
             .headers(self.headers.clone())
             .bearer_auth(self.api_key.clone())
