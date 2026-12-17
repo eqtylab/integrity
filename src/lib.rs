@@ -27,6 +27,9 @@ pub use integrity_lineage_models as lineage;
 /// Model signing utilities
 #[cfg(all(not(target_arch = "wasm32"), feature = "model-signing"))]
 pub use integrity_model_signing as model_signing;
+/// HTTP client for the Integrity Service API.
+#[cfg(all(not(target_arch = "wasm32"), feature = "service-client"))]
+pub use integrity_service_client as service_client;
 /// Digital signer implementations and trait abstraction.
 #[cfg(feature = "signer")]
 pub use integrity_signer as signer;

@@ -16,6 +16,21 @@ not always match the Git tags; section versions follow the tags.
 
 ## [Unreleased]
 
+### Added
+
+- `integrity-service-client`, behind the new `service-client` feature and
+  re-exported as `integrity::service_client`: an async client for the Integrity
+  Service API that registers graphs, stores blobs (single, JCS and batch) and
+  registers statements (single and batch), taking a base URL and an optional
+  bearer token. Registering a graph the service already has (HTTP 409) succeeds
+  with `GraphStatus::AlreadyRegistered`. The batch calls return the service's
+  answer, one result per item, and fail with `Error::ShortAnswer` when it holds
+  fewer. Errors are an `Error` carrying the HTTP status and the service's
+  message, with `is_retryable()` and `is_timeout()`; a request that can't be
+  built isn't worth retrying. `Client::new` connects within 10 s, gives up on a
+  call after 120 s, and doesn't follow redirects: a redirect fails with its
+  status and where it pointed. Native targets only.
+
 ## [0.0.24] - 2026-12-09
 
 ### Changed
