@@ -16,6 +16,8 @@ not always match the Git tags; section versions follow the tags.
 
 ## [Unreleased]
 
+## [0.0.25] - 2026-12-17
+
 ### Added
 
 - `integrity-service-client`, behind the new `service-client` feature and
@@ -30,6 +32,7 @@ not always match the Git tags; section versions follow the tags.
   built isn't worth retrying. `Client::new` connects within 10 s, gives up on a
   call after 120 s, and doesn't follow redirects: a redirect fails with its
   status and where it pointed. Native targets only.
+  ([#78](https://github.com/eqtylab/integrity/pull/78))
 
 ## [0.0.24] - 2026-12-09
 
@@ -529,7 +532,8 @@ not always match the Git tags; section versions follow the tags.
 - Correct shell commands used to stage native release artifacts.
   ([#4](https://github.com/eqtylab/integrity/pull/4))
 
-[Unreleased]: https://github.com/eqtylab/integrity/compare/v0.0.24...main
+[Unreleased]: https://github.com/eqtylab/integrity/compare/v0.0.25...main
+[0.0.25]: https://github.com/eqtylab/integrity/compare/v0.0.24...v0.0.25
 [0.0.24]: https://github.com/eqtylab/integrity/compare/v0.0.23...v0.0.24
 [0.0.23]: https://github.com/eqtylab/integrity/compare/v0.0.22...v0.0.23
 [0.0.22]: https://github.com/eqtylab/integrity/compare/v0.0.21...v0.0.22
