@@ -12,7 +12,8 @@ const MAX_BODY_CHARS: usize = 4096;
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
-    /// The service answered with a status other than success.
+    /// The service answered with a status other than success. A redirect is one: the
+    /// client doesn't follow it, and its body starts with where it pointed.
     Status {
         /// What the client was doing, such as "Put blob batch".
         operation: String,
@@ -21,7 +22,8 @@ pub enum Error {
         /// The service's response body, its error message, cut to 4096 characters.
         body: String,
     },
-    /// The request didn't get an answer: a connection failure or a timeout.
+    /// The request didn't get an answer: a connection failure, a timeout, or a request
+    /// that couldn't be built (a base URL without a scheme, a token with a newline).
     Transport {
         /// What the client was doing.
         operation: String,
@@ -62,8 +64,9 @@ impl Error {
     }
 
     /// Whether the same call may succeed later: a server error, 408, 429, a connection
-    /// failure, a timeout, or a short answer. Every call is safe to repeat, as the service
-    /// stores content-addressed data.
+    /// failure, a timeout, or a short answer. A request that couldn't be built, or a
+    /// redirect, fails the same way every time. Every call is safe to repeat, as the
+    /// service stores content-addressed data.
     pub fn is_retryable(&self) -> bool {
         match self {
             Self::Status { status, .. } => {
@@ -71,7 +74,8 @@ impl Error {
                     || *status == StatusCode::REQUEST_TIMEOUT
                     || *status == StatusCode::TOO_MANY_REQUESTS
             }
-            Self::Transport { .. } | Self::ShortAnswer { .. } => true,
+            Self::Transport { source, .. } => !(source.is_builder() || source.is_redirect()),
+            Self::ShortAnswer { .. } => true,
             Self::Decode { .. } => false,
         }
     }

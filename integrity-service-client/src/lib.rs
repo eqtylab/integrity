@@ -44,16 +44,22 @@ impl Client {
     ///
     /// If the TLS backend can't be initialised, as `reqwest::Client::new` does.
     pub fn new(base_url: impl Into<String>, bearer_token: Option<String>) -> Self {
+        // Followed, a redirect to a login page's 200 would read as success, and a
+        // cross-host one resends the body without the key.
         let http = reqwest::Client::builder()
             .connect_timeout(DEFAULT_CONNECT_TIMEOUT)
             .timeout(DEFAULT_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("the TLS backend could not be initialised");
         Self::with_http_client(base_url, bearer_token, http)
     }
 
     /// Creates a client like [`Self::new`] that sends its requests through `http`. Its own
-    /// timeouts apply, and a `reqwest::Client` built without one waits forever.
+    /// timeouts and redirect policy apply: a `reqwest::Client` built without a timeout waits
+    /// forever, and one that follows redirects can take a redirect to a login page for
+    /// success. Build it with `.redirect(reqwest::redirect::Policy::none())`, as
+    /// [`Self::new`] does.
     pub fn with_http_client(
         base_url: impl Into<String>,
         bearer_token: Option<String>,
@@ -110,7 +116,16 @@ async fn check(resp: Response, what: &str) -> Result<Response> {
 
 async fn status_error(resp: Response, what: &str) -> Error {
     let status = resp.status();
+    let location = status
+        .is_redirection()
+        .then(|| resp.headers().get(reqwest::header::LOCATION))
+        .flatten()
+        .map(|location| String::from_utf8_lossy(location.as_bytes()).into_owned());
     let body = resp.text().await.unwrap_or_default();
+    let body = match location {
+        Some(location) => format!("redirected to {location}; {body}"),
+        None => body,
+    };
     Error::status_error(what, status, body)
 }
 

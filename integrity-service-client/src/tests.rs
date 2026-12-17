@@ -253,6 +253,42 @@ async fn an_unavailable_service_is_worth_retrying() {
 }
 
 #[tokio::test]
+async fn a_redirect_to_a_login_page_is_not_a_registration() {
+    let (server, client) = server_and_client().await;
+    Mock::given(method("PUT"))
+        .and(path("/graph/v1"))
+        .respond_with(ResponseTemplate::new(303).insert_header("location", "/login"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/login"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("<html>sign in</html>"))
+        .mount(&server)
+        .await;
+
+    let err = client.create_graph(&graph(None)).await.unwrap_err();
+    assert_eq!(err.status(), Some(StatusCode::SEE_OTHER));
+    assert!(!err.is_retryable());
+    assert!(err.to_string().contains("redirected to /login"), "{err}");
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 1, "the redirect isn't followed");
+}
+
+#[tokio::test]
+async fn a_request_that_cannot_be_built_is_not_worth_retrying() {
+    let no_scheme = Client::new("integrity.example.com", None);
+    let err = no_scheme.create_graph(&graph(None)).await.unwrap_err();
+    assert!(matches!(err, Error::Transport { .. }), "{err:?}");
+    assert!(!err.is_retryable(), "{err:?}");
+
+    let (_server, client) = server_and_client().await;
+    let newline_token = Client::new(client.base_url(), Some("ak_abc\ndef".to_owned()));
+    let err = newline_token.create_graph(&graph(None)).await.unwrap_err();
+    assert!(matches!(err, Error::Transport { .. }), "{err:?}");
+    assert!(!err.is_retryable(), "{err:?}");
+}
+
+#[tokio::test]
 async fn a_long_error_body_is_cut() {
     let (server, client) = server_and_client().await;
     Mock::given(method("PUT"))

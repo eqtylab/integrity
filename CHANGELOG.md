@@ -26,8 +26,10 @@ not always match the Git tags; section versions follow the tags.
   with `GraphStatus::AlreadyRegistered`. The batch calls return the service's
   answer, one result per item, and fail with `Error::ShortAnswer` when it holds
   fewer. Errors are an `Error` carrying the HTTP status and the service's
-  message, with `is_retryable()` and `is_timeout()`. `Client::new` connects
-  within 10 s and gives up on a call after 120 s. Native targets only.
+  message, with `is_retryable()` and `is_timeout()`; a request that can't be
+  built isn't worth retrying. `Client::new` connects within 10 s, gives up on a
+  call after 120 s, and doesn't follow redirects: a redirect fails with its
+  status and where it pointed. Native targets only.
 
 ## [0.0.24] - 2026-12-09
 
