@@ -16,6 +16,8 @@ not always match the Git tags; section versions follow the tags.
 
 ## [Unreleased]
 
+## [0.0.26] - 2026-12-21
+
 ### Fixed
 
 - `integrity-signer`: the vComp Notary signer reaches a notary on loopback
@@ -540,7 +542,8 @@ not always match the Git tags; section versions follow the tags.
 - Correct shell commands used to stage native release artifacts.
   ([#4](https://github.com/eqtylab/integrity/pull/4))
 
-[Unreleased]: https://github.com/eqtylab/integrity/compare/v0.0.25...main
+[Unreleased]: https://github.com/eqtylab/integrity/compare/v0.0.26...main
+[0.0.26]: https://github.com/eqtylab/integrity/compare/v0.0.25...v0.0.26
 [0.0.25]: https://github.com/eqtylab/integrity/compare/v0.0.24...v0.0.25
 [0.0.24]: https://github.com/eqtylab/integrity/compare/v0.0.23...v0.0.24
 [0.0.23]: https://github.com/eqtylab/integrity/compare/v0.0.22...v0.0.23
