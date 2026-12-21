@@ -22,7 +22,7 @@ not always match the Git tags; section versions follow the tags.
   (`127.0.0.0/8`, `::1`, `localhost`) directly, as it did before v0.0.23. Since
   v0.0.23 it followed `HTTP_PROXY` or `ALL_PROXY` there too, which fails behind
   a proxy that can't reach the caller's machine. A notary elsewhere still goes
-  through the configured proxy.
+  through the configured proxy. ([#80](https://github.com/eqtylab/integrity/pull/80))
 
 ## [0.0.25] - 2026-12-17
 
