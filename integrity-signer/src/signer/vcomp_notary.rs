@@ -49,6 +49,22 @@ pub struct VCompNotarySigner {
     pub connection: NotaryConnection,
 }
 
+/// Whether `url`'s host is this machine: a loopback address, or `localhost`
+/// or a name under it (RFC 6761).
+fn is_loopback(url: &str) -> bool {
+    let Some(host) = reqwest::Url::parse(url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+    else {
+        return false;
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    match host.parse::<std::net::IpAddr>() {
+        Ok(ip) => ip.is_loopback(),
+        Err(_) => host == "localhost" || host.ends_with(".localhost"),
+    }
+}
+
 /// Response header a notary sends when a caller it attributed on a connection
 /// stays attributed for the rest of that connection.
 pub const CONNECTION_ATTRIBUTION_HEADER: &str = "x-connection-attribution";
@@ -92,18 +108,32 @@ struct Clients {
 }
 
 impl NotaryConnection {
-    fn clients(&self) -> Result<&Clients> {
+    /// `url` is the notary's: a connection only ever reaches one notary.
+    fn clients(&self, url: &str) -> Result<&Clients> {
         if let Some(clients) = self.clients.get() {
             return Ok(clients);
         }
+        // A notary on this machine is reached directly. A proxy from the
+        // environment (`HTTP_PROXY`, `ALL_PROXY`) can't reach the caller's
+        // loopback, and reqwest only skips it for hosts `NO_PROXY` names.
+        // Any other notary goes through the proxy as configured.
+        let direct = is_loopback(url);
+        let builder = || {
+            let builder = reqwest::Client::builder();
+            if direct {
+                builder.no_proxy()
+            } else {
+                builder
+            }
+        };
         // Redirects must not silently replay the same extra headers elsewhere.
-        let keep = reqwest::Client::builder()
+        let keep = builder()
             .pool_max_idle_per_host(1)
             .pool_idle_timeout(KEEP_ALIVE_IDLE)
             .timeout(NOTARY_REQUEST_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
-        let per_request = reqwest::Client::builder()
+        let per_request = builder()
             .pool_max_idle_per_host(0)
             .timeout(NOTARY_REQUEST_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
@@ -121,7 +151,7 @@ impl NotaryConnection {
     /// Kept-alive client until the first response says the notary attributes
     /// per request; either kind attributes a connection's first request alike.
     fn request(&self, method: reqwest::Method, url: &str) -> Result<reqwest::RequestBuilder> {
-        let clients = self.clients()?;
+        let clients = self.clients(url)?;
         Ok(if self.mode.load(Ordering::Relaxed) == MODE_PER_REQUEST {
             clients
                 .per_request
@@ -523,6 +553,28 @@ mod tests {
     use p256::ecdsa::SigningKey;
 
     use super::*;
+
+    #[test]
+    fn loopback_notaries_are_recognized() {
+        for url in [
+            "http://127.0.0.1:8080",
+            "http://127.0.0.9",
+            "http://[::1]:8080",
+            "http://localhost:8080",
+            "http://LocalHost",
+            "http://notary.localhost",
+        ] {
+            assert!(is_loopback(url), "{url}");
+        }
+        for url in [
+            "http://10.0.0.1",
+            "http://notary.example.com",
+            "http://localhost.example.com",
+            "not a url",
+        ] {
+            assert!(!is_loopback(url), "{url}");
+        }
+    }
 
     #[test]
     fn clone_shares_cached_manifest() {
